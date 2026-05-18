@@ -1,0 +1,136 @@
+# 🐐 StudyGOAT AI — Study Like the Greatest Of All Time
+
+A **mood-aware, adaptive multi-agent study assistant** built with Google's Agent Development Kit (ADK) and Gemini 2.5 Flash Lite.
+
+---
+
+## 🧠 What It Does
+
+StudyGOAT AI helps students manage exam prep even on bad days by running a **4-agent sequential pipeline** that:
+
+1. **Understands how you feel** and sets a study load accordingly
+2. **Creates a realistic daily plan** based on your mood, syllabus, and time
+3. **Tutors you on one key topic** using Google Search for freshness
+4. **Suggests tomorrow's plan** based on how today actually went
+
+---
+
+## 🏗️ Architecture
+
+```
+User Input (exam, mood, topics, time)
+         │
+         ▼
+  ┌─────────────┐
+  │  MoodAgent  │  → validates feelings, sets load: light/medium/heavy
+  └──────┬──────┘
+         │ mood_summary (session state)
+         ▼
+  ┌──────────────┐
+  │ PlannerAgent │  → creates a structured daily study plan
+  └──────┬───────┘
+         │ study_plan (session state)
+         ▼
+  ┌─────────────┐
+  │  TutorAgent │  → explains one topic + quiz (uses Google Search)
+  └──────┬──────┘
+         │ tutoring_block (session state)
+         ▼
+  ┌───────────────┐
+  │ ProgressAgent │  → suggests tomorrow's adjusted plan
+  └───────────────┘
+         │ tomorrow_plan (session state)
+         ▼
+   Final Output
+```
+
+Each agent's output is stored in **session state** via `output_key`, and downstream agents read it via `{placeholder}` in their instructions — this is how state flows through the pipeline.
+
+---
+
+## 📁 Project Structure
+
+```
+studygoat-ai/
+├── README.md               ← You are here
+├── requirements.txt        ← All Python dependencies
+├── .env.example            ← Template for your API key
+├── config.py               ← Centralized config (model name, retry settings)
+├── main.py                 ← Entry point — run this to start StudyGOAT
+│
+├── agents/
+│   ├── __init__.py         ← Exports all agents cleanly
+│   ├── mood_agent.py       ← MoodAgent: emotional awareness + load decision
+│   ├── planner_agent.py    ← PlannerAgent: daily schedule builder
+│   ├── tutor_agent.py      ← TutorAgent: topic explainer + quiz generator
+│   └── progress_agent.py   ← ProgressAgent: tomorrow plan adapter
+│
+├── pipeline/
+│   ├── __init__.py
+│   └── studygoat_pipeline.py  ← Wires agents into SequentialAgent
+│
+├── runner/
+│   ├── __init__.py
+│   └── run.py              ← Runs the pipeline, handles output display
+│
+├── utils/
+│   ├── __init__.py
+│   └── display.py          ← Pretty-prints agent responses to console
+│
+└── tests/
+    ├── __init__.py
+    ├── test_agents.py       ← Unit tests for each agent's output structure
+    └── sample_inputs.py     ← Reusable test inputs for development
+```
+
+---
+
+## 🚀 Quickstart
+
+### 1. Clone and set up
+
+```bash
+git clone https://github.com/yourname/studygoat-ai.git
+cd studygoat-ai
+python -m venv venv
+source venv/bin/activate       # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 2. Add your API key
+
+```bash
+cp .env.example .env
+# Edit .env and paste your Google Gemini API key
+```
+
+### 3. Run it
+
+```bash
+python main.py
+```
+
+You will be prompted to enter your exam details, mood, and available time interactively.
+
+---
+
+## ⚙️ Key Concepts Used
+
+| Concept | Where |
+|---|---|
+| Multi-agent system | `pipeline/studygoat_pipeline.py` |
+| Sequential orchestration | `SequentialAgent` wrapping all 4 agents |
+| Session state / memory | `output_key` + `{placeholder}` in instructions |
+| Tool use | `google_search` in `TutorAgent` |
+| Observability | `InMemoryRunner.run_debug` in `runner/run.py` |
+| Retry logic | `HttpRetryOptions` in `config.py` |
+
+---
+
+## 🔮 Planned Features
+
+- [ ] Persistent storage across days (SQLite or file-backed)
+- [ ] Google Calendar integration for scheduling blocks
+- [ ] Quiz answer validation (automated scoring)
+- [ ] Web UI with Streamlit
+- [ ] Multi-subject tracking across exam season

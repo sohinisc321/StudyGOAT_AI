@@ -1,0 +1,15 @@
+# StudyGOAT AI — Python Dependencies
+# Install with: pip install -r requirements.txt
+
+# Google Agent Development Kit (ADK) — core framework for building agents
+# Includes: Agent, SequentialAgent, InMemoryRunner, google_search tool
+google-adk>=1.18.0
+
+# Google Generative AI SDK — needed for types like HttpRetryOptions
+google-genai>=1.45.0
+
+# Environment variable management — loads .env file into os.environ
+python-dotenv>=1.0.0
+
+# Rich terminal output — used in utils/display.py for pretty printing
+rich>=13.0.0
