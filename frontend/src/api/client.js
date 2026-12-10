@@ -28,12 +28,17 @@ API.interceptors.response.use(undefined, (error) => {
   return Promise.reject(error);
 });
 
-export function getAuthErrorMessage(error, fallback) {
-  const detail = error.response?.data?.detail;
+export function getApiErrorMessage(error, fallback, fieldLabels = {}) {
+  const detail = error?.response?.data?.detail;
   if (typeof detail === "string" && detail) return detail;
   if (Array.isArray(detail)) {
     const entry = detail.find((item) => typeof item?.msg === "string" && item.msg);
-    if (entry) return entry.msg.replace(/^Value error, /, "");
+    if (entry) {
+      const message = entry.msg.replace(/^Value error, /, "");
+      const field = Array.isArray(entry.loc) ? entry.loc.at(-1) : undefined;
+      const label = Object.hasOwn(fieldLabels, field) ? fieldLabels[field] : undefined;
+      return label ? `${label} — ${message}` : message;
+    }
   }
   return fallback;
 }

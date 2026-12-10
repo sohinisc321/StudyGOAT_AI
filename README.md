@@ -143,6 +143,17 @@ Open the URL printed by Vite (normally `http://localhost:5173`). Run
 `npm run build` from `frontend/` to create the production bundle in `dist/`.
 On PowerShell, use `npm.cmd` if script execution policy blocks `npm`.
 
+### Study session input and history limits
+
+The study form accepts a decimal number of hours greater than zero and at
+most 24. API clients should send it as a string, such as `"2.5"`. The API trims
+text and limits the exam topic to 200 characters, syllabus to 2,000, and mood
+and optional previous feedback to 1,000 each.
+
+`GET /sessions/history` defaults to 20 entries. It accepts a `limit` of 1–100
+and an `offset` of 0–10,000. Session detail and deletion return the same 404
+for a missing session or one owned by another account.
+
 ### Updating the dependency locks
 
 Python direct dependencies are declared in `requirements.txt` and

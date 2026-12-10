@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, "localStorage", {
 let send;
 const originalAdapter = axios.defaults.adapter;
 axios.defaults.adapter = (config) => send(config);
-const { getAuthErrorMessage, getHistory, getMe, login, onSessionExpired, register } = await import("../src/api/client.js");
+const { getApiErrorMessage, getHistory, getMe, login, onSessionExpired, register } = await import("../src/api/client.js");
 axios.defaults.adapter = originalAdapter;
 
 function rejectWith(status, config) {
@@ -78,7 +78,17 @@ test("login and registration do not attach or invalidate an existing token", asy
 
 test("auth forms receive a string for validation, API, and network errors", () => {
   const errorWith = (detail) => ({ response: { data: { detail } } });
-  assert.equal(getAuthErrorMessage(errorWith([{ msg: "Value error, Password is too long." }]), "Fallback"), "Password is too long.");
-  assert.equal(getAuthErrorMessage(errorWith("Incorrect email or password."), "Fallback"), "Incorrect email or password.");
-  assert.equal(getAuthErrorMessage(new Error("Network error"), "Fallback"), "Fallback");
+  assert.equal(getApiErrorMessage(errorWith([{ msg: "Value error, Password is too long." }]), "Fallback"), "Password is too long.");
+  assert.equal(getApiErrorMessage(errorWith("Incorrect email or password."), "Fallback"), "Incorrect email or password.");
+  assert.equal(getApiErrorMessage(new Error("Network error"), "Fallback"), "Fallback");
+});
+
+test("a study validation error identifies the invalid field as readable text", () => {
+  const detail = [{ loc: ["body", "hours_available"], msg: "Value error, Enter a decimal number of hours." }];
+  const message = getApiErrorMessage(
+    { response: { data: { detail } } },
+    "Fallback",
+    { hours_available: "Hours available" },
+  );
+  assert.equal(message, "Hours available — Enter a decimal number of hours.");
 });

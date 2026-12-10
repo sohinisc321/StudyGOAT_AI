@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getAuthErrorMessage, login } from "../api/client";
+import { getApiErrorMessage, login } from "../api/client";
 import { useAuth } from "../context/useAuth";
 
 export default function Login() {
@@ -23,7 +23,7 @@ export default function Login() {
       });
       navigate("/study");
     } catch (err) {
-      setError(getAuthErrorMessage(err, "Login failed. Check your credentials."));
+      setError(getApiErrorMessage(err, "Login failed. Check your credentials."));
     } finally {
       setLoading(false);
     }

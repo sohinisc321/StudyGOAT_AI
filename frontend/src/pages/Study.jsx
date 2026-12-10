@@ -1,7 +1,15 @@
 import { useState } from "react";
 import Navbar from "../components/Navbar";
 import AgentCard from "../components/AgentCard";
-import { runSession } from "../api/client";
+import { getApiErrorMessage, runSession } from "../api/client";
+
+const STUDY_FIELD_LABELS = {
+  exam_topic: "Exam topic",
+  syllabus: "Syllabus topics",
+  hours_available: "Hours available",
+  mood_input: "Current mood",
+  yesterday_input: "Previous study feedback",
+};
 
 const LOAD_COLORS = {
   light: "text-emerald-400 bg-emerald-400/10 border-emerald-400/30",
@@ -30,7 +38,7 @@ export default function Study() {
       const res = await runSession(form);
       setResult(res.data);
     } catch (err) {
-      setError(err.response?.data?.detail || "Something went wrong. Try again.");
+      setError(getApiErrorMessage(err, "Could not generate your study plan. Try again.", STUDY_FIELD_LABELS));
     } finally {
       setLoading(false);
     }
@@ -59,7 +67,7 @@ export default function Study() {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               {error && (
-                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+                <div role="alert" className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
                   {error}
                 </div>
               )}
@@ -93,10 +101,10 @@ export default function Study() {
                   Hours available today
                 </label>
                 <input
-                  required value={form.hours_available}
+                  required inputMode="decimal" maxLength={16} value={form.hours_available}
                   onChange={(e) => setForm({ ...form, hours_available: e.target.value })}
                   className="w-full px-4 py-3 bg-stone-900 border border-stone-800 rounded-xl text-stone-100 text-sm focus:outline-none focus:border-amber-400 transition-colors placeholder:text-stone-600"
-                  placeholder="e.g. 2 or 3"
+                  placeholder="e.g. 2.5 (up to 24)"
                 />
               </div>
 

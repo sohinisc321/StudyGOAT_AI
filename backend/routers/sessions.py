@@ -12,13 +12,15 @@ All endpoints are protected — require a valid JWT.
 Users can only access their own sessions.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from datetime import datetime, timezone
 
 from backend.core.database import get_db
 from backend.core.dependencies import get_current_user
+from backend.core.validation import RedactedValidationRoute
 from backend.models.user import User
 from backend.models.session import StudySession
 from backend.schemas.session import (
@@ -27,11 +29,11 @@ from backend.schemas.session import (
     SessionSummary,
     SessionDetail,
     HistoryResponse,
-    AgentOutput,
 )
 from backend.services.pipeline_service import run_pipeline
 
-router = APIRouter(prefix="/sessions", tags=["Study Sessions"])
+router = APIRouter(prefix="/sessions", tags=["Study Sessions"], route_class=RedactedValidationRoute)
+SessionId = Annotated[int, Path(ge=1, le=2**63 - 1)]  # SQLite's signed INTEGER limit.
 
 
 @router.post(
@@ -63,7 +65,7 @@ async def run_session(
         syllabus=body.syllabus,
         hours_available=body.hours_available,
         mood_input=body.mood_input,
-        yesterday_input=body.yesterday_input or "This is my first planning session.",
+        yesterday_input=body.yesterday_input or "No previous study feedback was provided.",
     )
 
     # ── Save to database ──────────────────────────────────────────
@@ -107,8 +109,8 @@ async def run_session(
 async def get_history(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-    limit: int = 20,
-    offset: int = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> HistoryResponse:
     """
     Returns a paginated list of the user's past sessions.
@@ -129,16 +131,20 @@ async def get_history(
 
     # Fetch paginated sessions, newest first
     result = await db.execute(
-        select(StudySession)
+        select(
+            StudySession.id,
+            StudySession.created_at,
+            StudySession.exam_topic,
+            StudySession.load_decision,
+            StudySession.total_tokens,
+        )
         .where(StudySession.user_id == current_user.id)
-        .order_by(StudySession.created_at.desc())
+        .order_by(StudySession.created_at.desc(), StudySession.id.desc())
         .limit(limit)
         .offset(offset)
     )
-    sessions = result.scalars().all()
-
     return HistoryResponse(
-        sessions=[SessionSummary.model_validate(s) for s in sessions],
+        sessions=[SessionSummary.model_validate(row) for row in result.mappings()],
         total=total,
     )
 
@@ -149,7 +155,7 @@ async def get_history(
     summary="Get full details of a single study session",
 )
 async def get_session(
-    session_id: int,
+    session_id: SessionId,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SessionDetail:
@@ -157,25 +163,19 @@ async def get_session(
     Returns the complete details of one session including all agent outputs.
     Used when the user clicks a session in their history to review it.
 
-    Returns 404 if session doesn't exist.
-    Returns 403 if the session belongs to a different user.
+    Returns 404 if this ID does not identify a session owned by the current user.
     """
-    result = await db.execute(
-        select(StudySession).where(StudySession.id == session_id)
+    session = await db.scalar(
+        select(StudySession).where(
+            StudySession.id == session_id,
+            StudySession.user_id == current_user.id,
+        )
     )
-    session = result.scalar_one_or_none()
 
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session {session_id} not found.",
-        )
-
-    # Prevent users from accessing other users' sessions
-    if session.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have permission to view this session.",
+            detail="Session not found.",
         )
 
     return SessionDetail.model_validate(session)
@@ -187,7 +187,7 @@ async def get_session(
     summary="Delete a study session",
 )
 async def delete_session(
-    session_id: int,
+    session_id: SessionId,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -195,16 +195,11 @@ async def delete_session(
     Permanently deletes a session.
     Returns 204 No Content on success (standard for DELETE).
     """
-    result = await db.execute(
-        select(StudySession).where(StudySession.id == session_id)
+    deleted_id = await db.scalar(
+        delete(StudySession)
+        .where(StudySession.id == session_id, StudySession.user_id == current_user.id)
+        .returning(StudySession.id)
     )
-    session = result.scalar_one_or_none()
-
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found.")
-
-    if session.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Permission denied.")
-
-    await db.delete(session)
+    if deleted_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
     await db.commit()
