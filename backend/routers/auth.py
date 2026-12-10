@@ -23,10 +23,11 @@ HOW AUTH FLOW WORKS END TO END:
        the token and load the user automatically
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from backend.core.database import get_db
 from backend.core.security import hash_password, verify_password, create_access_token
@@ -51,6 +52,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"], route_class=Redacted
 )
 async def register(
     body: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """
@@ -60,10 +62,11 @@ async def register(
     - Hashes the password before storing
     - Returns a JWT so the user is immediately logged in
     """
-    # Create the user with a hashed password
+    request.app.state.auth_limiter.check("register", request.client.host if request.client else "unknown")
+    password_hash = await run_in_threadpool(hash_password, body.password)
     user = User(
         email=body.email,
-        password_hash=hash_password(body.password),
+        password_hash=password_hash,
         full_name=body.full_name,
     )
     db.add(user)
@@ -97,6 +100,7 @@ async def register(
 )
 async def login(
     body: LoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """
@@ -106,12 +110,13 @@ async def login(
     Returns 401 for both "email not found" and "wrong password"
     — intentionally vague to prevent user enumeration attacks.
     """
+    request.app.state.auth_limiter.check("login", request.client.host if request.client else "unknown")
     # Load user by email
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
     # Verify password — same error for both "not found" and "wrong password"
-    if not user or not verify_password(body.password, user.password_hash):
+    if not user or not await run_in_threadpool(verify_password, body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",

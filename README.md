@@ -154,6 +154,28 @@ and optional previous feedback to 1,000 each.
 and an `offset` of 0–10,000. Session detail and deletion return the same 404
 for a missing session or one owned by another account.
 
+### Request limits and retries
+
+Each client IP can attempt 10 logins and 5 registrations per 60 seconds by
+default. A throttled response returns `429` with a `Retry-After` header. If
+you deploy behind a reverse proxy, configure Uvicorn to accept forwarded
+client addresses only from trusted proxies.
+
+Each account can run one generation at a time and each API process can run
+two. Generation has a 45-second deadline, including provider retries. A
+full process or account returns `429`, and a timed-out run returns `504`.
+The four defaults can be set in `.env` using the names in `.env.example`.
+
+The API returns `409` for an identical in-flight submission from the same
+account. To retry after a lost response, send the same `Idempotency-Key`
+and study inputs. The API replays a completed result with that key for up to
+five minutes while it stays among the process's 64 most recent keyed results.
+Reusing a key with different inputs returns `409`. Failed or timed-out runs
+can be retried, and the web form retains the key when retrying unchanged
+inputs. Counters, active requests, and replay records are process-local and
+reset on restart. Run a single worker for these limits to apply across the
+whole app.
+
 ### Updating the dependency locks
 
 Python direct dependencies are declared in `requirements.txt` and

@@ -14,7 +14,7 @@ Object.defineProperty(globalThis, "localStorage", {
 let send;
 const originalAdapter = axios.defaults.adapter;
 axios.defaults.adapter = (config) => send(config);
-const { getApiErrorMessage, getHistory, getMe, login, onSessionExpired, register } = await import("../src/api/client.js");
+const { getApiErrorMessage, getHistory, getMe, login, onSessionExpired, register, runSession } = await import("../src/api/client.js");
 axios.defaults.adapter = originalAdapter;
 
 function rejectWith(status, config) {
@@ -22,6 +22,16 @@ function rejectWith(status, config) {
 }
 
 beforeEach(() => storage.set("token", "stored-test-token"));
+
+test("study submission sends the caller's idempotency key with the bearer token", async () => {
+  send = async (config) => {
+    assert.equal(config.headers.get("Idempotency-Key"), "retryable-draft");
+    assert.equal(config.headers.get("Authorization"), "Bearer stored-test-token");
+    return { status: 201, data: { session_id: 1 }, config };
+  };
+
+  assert.equal((await runSession({}, "retryable-draft")).data.session_id, 1);
+});
 
 test("a protected 401 clears the token sent by that request and notifies the app once", async (t) => {
   const listener = t.mock.fn();
