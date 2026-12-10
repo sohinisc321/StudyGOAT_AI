@@ -1,257 +1,126 @@
-# 🐐 StudyGOAT AI — Study Like the Greatest Of All Time
+# 🐐 StudyGOAT AI
 
-A **mood-aware, adaptive multi-agent study assistant** built with Google's Agent Development Kit (ADK) and Gemini 2.5 Flash Lite.
+StudyGOAT AI is a mood-aware study assistant for exam prep. It uses the student's syllabus, available time, mood, and optional feedback to suggest a study load, build a plan, explain the scheduled topics, and draft quiz questions and a follow-up plan.
 
----
+## What V1.6 does
 
-## 🧠 What It Does
+The React, Vite, and Tailwind frontend calls a FastAPI backend. The backend authenticates the user, validates study inputs, and runs four Google ADK agents with Gemini 2.5 Flash-Lite.
 
-StudyGOAT AI helps students manage exam prep even on bad days by running a **4-agent sequential pipeline** that:
+| Stage | Output |
+| --- | --- |
+| MoodAgent | A pacing recommendation and an explicit light, medium, or heavy study load |
+| PlannerAgent | A study plan based on the syllabus, available time, and pacing recommendation |
+| TutorAgent | Explanations and answer-free quiz questions for scheduled topics, with optional Google Search grounding |
+| ProgressAgent | A suggested follow-up based on the generated plan, tutoring content, and any feedback supplied in the request |
 
-1. **Understands how you feel** and sets a study load accordingly
-2. **Creates a realistic daily plan** based on your mood, syllabus, and time
-3. **Tutors you on one key topic** using Google Search for freshness
-4. **Suggests tomorrow's plan** based on how today actually went
+Each generation uses a fresh in-memory ADK session. Agents hand off outputs through session state, and the API checks all four stage results before saving a completed session through SQLAlchemy to SQLite. Accounts and completed sessions persist in `backend/studygoat.db`. The server creates this file and its tables on first startup. Account history supports listing, viewing, and deleting saved sessions.
 
----
+| Path | Responsibility |
+| --- | --- |
+| [`backend/`](backend/) | FastAPI entry point, authentication, validation, request limits, and SQLite persistence |
+| [`frontend/`](frontend/) | React app, API client, and frontend tests |
+| [`agents/`](agents/), [`pipeline/`](pipeline/), [`runner/`](runner/) | Agent prompts, ADK orchestration, and event handling |
+| [`config.py`](config.py) | Gemini model selection, retry options, and ADK privacy settings |
+| [`tests/`](tests/) | Offline Python regression tests and opt-in live Gemini tests |
 
-## 🏗️ Architecture
+## Quickstart
 
-```
-User Input (exam, mood, topics, time)
-         │
-         ▼
-  ┌─────────────┐
-  │  MoodAgent  │  → validates feelings, sets load: light/medium/heavy
-  └──────┬──────┘
-         │ mood_summary (session state)
-         ▼
-  ┌──────────────┐
-  │ PlannerAgent │  → creates a structured daily study plan
-  └──────┬───────┘
-         │ study_plan (session state)
-         ▼
-  ┌─────────────┐
-  │  TutorAgent │  → explains one topic + quiz (uses Google Search)
-  └──────┬──────┘
-         │ tutoring_block (session state)
-         ▼
-  ┌───────────────┐
-  │ ProgressAgent │  → suggests tomorrow's adjusted plan
-  └───────────────┘
-         │ tomorrow_plan (session state)
-         ▼
-   Final Output
-```
-
-Each agent's output is stored in **session state** via `output_key`, and downstream agents read it via `{placeholder}` in their instructions — this is how state flows through the pipeline.
-
----
-
-## 📁 Project Structure
-
-```
-studygoat-ai/
-├── README.md               ← You are here
-├── requirements.txt        ← All Python dependencies
-├── .env.example            ← Template for your API key
-├── config.py               ← Centralized config (model name, retry settings)
-├── main.py                 ← Entry point — run this to start StudyGOAT
-│
-├── agents/
-│   ├── __init__.py         ← Exports all agents cleanly
-│   ├── mood_agent.py       ← MoodAgent: emotional awareness + load decision
-│   ├── planner_agent.py    ← PlannerAgent: daily schedule builder
-│   ├── tutor_agent.py      ← TutorAgent: topic explainer + quiz generator
-│   └── progress_agent.py   ← ProgressAgent: tomorrow plan adapter
-│
-├── pipeline/
-│   ├── __init__.py
-│   └── studygoat_pipeline.py  ← Wires agents into SequentialAgent
-│
-├── runner/
-│   ├── __init__.py
-│   └── run.py              ← Runs the pipeline, handles output display
-│
-├── utils/
-│   ├── __init__.py
-│   └── display.py          ← Pretty-prints agent responses to console
-│
-└── tests/
-    ├── __init__.py
-    ├── test_agents.py       ← Unit tests for each agent's output structure
-    └── sample_inputs.py     ← Reusable test inputs for development
-```
-
----
-
-## 🚀 Quickstart
-
-### 1. Clone and set up
-
-Use Python 3.14, Node.js 24, and npm 11. The reference versions are Python
-3.14.3, Node.js 24.13.1, and npm 11.8.0.
+Use Python 3.14, Node.js 24, and npm 11. The reference versions are **Python 3.14.3**, **Node.js 24.13.1**, and **npm 11.8.0**. The commands below start in the repository root.
 
 ```bash
 git clone https://github.com/sohinisc321/StudyGOAT_AI.git
 cd StudyGOAT_AI
 python -m venv venv
-source venv/bin/activate       # PowerShell: .\venv\Scripts\Activate.ps1
+source venv/bin/activate
 python -m pip install --require-hashes -r backend/requirements.lock
 python -m pip check
-```
-
-### 2. Configure environment variables
-
-```bash
 cp .env.example .env
 ```
 
-Set `GOOGLE_API_KEY` in `.env` to enable study generation. FastAPI requires
-`SECRET_KEY` in every environment. Health, auth, and history are available
-without a Gemini key. To generate a signing key for a new installation, run:
+On PowerShell, activate the environment with `.\venv\Scripts\Activate.ps1` and copy the template with `Copy-Item .env.example .env`. If activation is blocked by script policy, use `.\venv\Scripts\python.exe` in place of `python`. Use `npm.cmd` if script policy blocks `npm`.
+
+### Configure signing and generation
+
+Generate a local JWT signing key with the following command and save it as `SECRET_KEY` in `.env`. Keep the key private and out of version control.
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Save the output as `SECRET_KEY` in your local `.env` or your hosting secret
-settings. Keep the value private. The backend refuses to start if the value is
-blank, shorter than 32 UTF-8 bytes after trimming whitespace, or the legacy
-fallback. Keep an existing compliant key to preserve current sign-ins. If you
-move off the legacy fallback or change a signing key, users need to sign in
-again. Saved study sessions remain available after sign-in.
+FastAPI requires an explicit signing key in every environment. It rejects blank keys, keys shorter than 32 UTF-8 bytes after trimming, and the legacy fallback. An existing compliant key can stay in place. Changing the key or moving off the fallback requires users to sign in again. Saved study sessions remain in SQLite.
 
-New passwords must be at least eight characters and at most 72 UTF-8 bytes.
-Existing bcrypt hashes retain their previous verification behavior so users
-with older passwords can still sign in.
+For a quota-free local setup, leave `GOOGLE_API_KEY` blank in `.env` and clear any exported `GOOGLE_API_KEY` or `GEMINI_API_KEY` from the backend terminal. Health, registration, sign-in, and history work without a Gemini key. Generation requires access to `gemini-2.5-flash-lite`. Google documents that this model requires prior Gemini 2.5 use, so verify eligibility before relying on generation from a new project. [Model lifecycle](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-models)
 
-### 3. Run it
+### Start the API and web app
+
+Start the API from the repository root.
 
 ```bash
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, from the repository root:
+Open [the health endpoint](http://127.0.0.1:8000/) and check for `"status": "ok"`. The [interactive API docs](http://127.0.0.1:8000/docs) list the auth and session routes.
+
+From the repository root in a second terminal, install and start the web app.
 
 ```bash
 cd frontend
 npm ci
-npm run dev
+npm run dev -- --port 5173 --strictPort
 ```
 
-Open the URL printed by Vite (normally `http://localhost:5173`). Run
-`npm run build` from `frontend/` to create the production bundle in `dist/`.
-On PowerShell, use `npm.cmd` if script execution policy blocks `npm`.
+Open [the web app](http://localhost:5173). You can create an account, sign in, and open History with generation disabled. The web client currently targets `http://localhost:8000`, and the API permits the local Vite origin on port 5173. See the [frontend guide](frontend/README.md) for build details.
 
-### Study session input and history limits
+## API behavior and privacy
 
-The study form accepts a decimal number of hours greater than zero and at
-most 24. API clients should send it as a string, such as `"2.5"`. The API trims
-text and limits the exam topic to 200 characters, syllabus to 2,000, and mood
-and optional previous feedback to 1,000 each.
+- **Sign-in.** Protected routes require a bearer JWT. The web app stores it in browser local storage, verifies it using `/auth/me` when restoring a session, and clears it when the current token receives a `401`. New passwords require at least eight characters and at most 72 UTF-8 bytes. Older bcrypt hashes remain verifiable.
+- **Study inputs.** `POST /sessions/run` expects hours as a decimal string such as `"2.5"`, greater than zero and at most 24. The API trims text and limits the exam topic to 200 characters, syllabus to 2,000, and mood and optional prior feedback to 1,000 each.
+- **History.** `GET /sessions/history` defaults to 20 results. It accepts a `limit` of 1–100 and an `offset` of 0–10,000. Detail and deletion return the same `404` for a missing session and a session owned by another account.
+- **Request limits.** Each client IP can attempt 10 logins and five registrations per 60 seconds by default. Auth throttling returns `429` with `Retry-After`. Each account can run one generation at a time, with two concurrent generations per API process by default. Busy generation returns `429`. The default generation deadline is 45 seconds, including provider retries. A timeout returns `504`. See [`.env.example`](.env.example) for the configurable defaults.
+- **Duplicate submissions.** An identical in-flight submission from the same account returns `409`. Retrying with the same inputs and `Idempotency-Key` replays a recent successful result for up to five minutes while it remains among the process's 64 recent keyed results. Reusing a key with different inputs returns `409`. Failed or timed-out requests can be retried. Use one API worker for app-wide enforcement of these process-local limits and replays.
+- **Generation failures.** An unavailable provider or missing credentials return `503`. Invalid or incomplete agent results return `502`. Failed generations do not create history records.
+- **Private study data.** The API logs operational metadata and disables ADK prompt and response capture. The search-enabled Tutor receives the generated plan with verbatim mood and feedback phrases removed from its message. Other agents use submitted inputs for planning. Saved records include study inputs and outputs until deleted. Use synthetic data for demos and treat the SQLite file and its backups as sensitive.
 
-`GET /sessions/history` defaults to 20 entries. It accepts a `limit` of 1–100
-and an `offset` of 0–10,000. Session detail and deletion return the same 404
-for a missing session or one owned by another account.
+## Verify the baseline
 
-### Request limits and retries
-
-Each client IP can attempt 10 logins and 5 registrations per 60 seconds by
-default. A throttled response returns `429` with a `Retry-After` header. If
-you deploy behind a reverse proxy, configure Uvicorn to accept forwarded
-client addresses only from trusted proxies.
-
-Each account can run one generation at a time and each API process can run
-two. Generation has a 45-second deadline, including provider retries. A
-full process or account returns `429`, and a timed-out run returns `504`.
-The four defaults can be set in `.env` using the names in `.env.example`.
-
-The API returns `409` for an identical in-flight submission from the same
-account. To retry after a lost response, send the same `Idempotency-Key`
-and study inputs. The API replays a completed result with that key for up to
-five minutes while it stays among the process's 64 most recent keyed results.
-Reusing a key with different inputs returns `409`. Failed or timed-out runs
-can be retried, and the web form retains the key when retrying unchanged
-inputs. Counters, active requests, and replay records are process-local and
-reset on restart. Run a single worker for these limits to apply across the
-whole app.
-
-### Study generation and private inputs
-
-Each request runs the four ADK stages in an isolated in-memory session. The
-API saves a study session after all four stages produce valid text in order
-and MoodAgent supplies an explicit load decision. Incomplete or invalid runs
-return `502`. Missing or unavailable provider credentials return `503`.
-
-The API logs operational metadata such as duration, usage, and safe failure
-categories. ADK debug logging and prompt or response capture in traces are
-disabled in the API process. The search-enabled TutorAgent receives the
-generated plan with verbatim mood and feedback removed, without the original
-conversation. The other agents still use the submitted inputs for planning.
-Saved study inputs and outputs remain available in the account's SQLite history
-until the session is deleted.
-
-### Updating the dependency locks
-
-Python direct dependencies are declared in `requirements.txt` and
-`backend/requirements.txt`. After editing them, regenerate the lock from the
-repository root with uv 0.8.15 and review the diff:
-
-```bash
-uv pip compile backend/requirements.txt --universal --python-version 3.14 --generate-hashes --no-strip-extras -o backend/requirements.lock
-```
-
-uv is needed only for regenerating the Python lock. Use `npm ci` for routine
-frontend installs and commit `frontend/package-lock.json` with intentional
-dependency updates.
-
-### Running tests
-
-After installing `backend/requirements.lock`, install the test dependencies and
-run the offline suite from the repository root:
+From the repository root, create a fresh virtual environment, install the backend as above, and run the offline Python suite. Run the frontend checks from a fresh install.
 
 ```bash
 python -m pip install -r requirements-test.txt
-python -m pytest -q
+python -m pip check
+python -m pytest -q -m "not live_gemini"
 ```
 
-The offline tests use temporary SQLite databases, a test signing key, and a
-stubbed Gemini model. They require no provider credentials. GitHub Actions
-runs the offline suite, the frontend auth tests, and the frontend production
-build. To run the browser API client tests with Node, run `npm test` from
-`frontend/` after `npm ci`.
+```bash
+cd frontend
+npm ci
+npm run lint
+npm test
+npm run build
+```
 
-See the [offline ADK Workflow and Gemini compatibility assessment](docs/adk-workflow-compatibility.md)
-for the orchestration comparison and model access requirements.
+The Python suite uses temporary SQLite databases and stubbed Gemini responses. GitHub Actions runs the same offline Python selector and frontend checks. The production bundle is written to `frontend/dist/`. For the environment smoke check, start the API with a local signing key and a blank Gemini key, verify health, and confirm that registration, sign-in, and empty history work. A generation request with valid input and no Gemini credentials should return `503`.
 
-To intentionally run the live Gemini smoke tests, export `GOOGLE_API_KEY` in
-your terminal and pass the option below. These tests may consume API quota.
-Selecting the `live_gemini` marker alone leaves the tests skipped.
+Live Gemini smoke tests may consume quota. Run them only when you intend to use a configured project and have approved the cost. Selecting the marker alone leaves them skipped.
 
 ```bash
 python -m pytest -q tests/test_agents.py --run-live-gemini
 ```
 
----
+See the [offline ADK Workflow and Gemini assessment](docs/adk-workflow-compatibility.md) for the orchestrator recommendation and the limits of offline verification.
 
-## ⚙️ Key Concepts Used
+### Dependency maintenance
 
-| Concept | Where |
-|---|---|
-| Multi-agent system | `pipeline/studygoat_pipeline.py` |
-| Sequential orchestration | `SequentialAgent` wrapping all 4 agents |
-| Session state / memory | `output_key` + `{placeholder}` in instructions |
-| Tool use | `google_search` in `TutorAgent` |
-| Execution and privacy | `InMemoryRunner.run_async` in `runner/run.py` |
-| Retry logic | `HttpRetryOptions` in `config.py` |
+Python direct dependencies live in `requirements.txt` and `backend/requirements.txt`. Regenerate the backend lock from the repository root using uv 0.8.15 when those inputs change. Review the diff and rerun the baseline checks.
 
----
+```bash
+uv pip compile backend/requirements.txt --universal --python-version 3.14 --generate-hashes --no-strip-extras -o backend/requirements.lock
+```
 
-## 🔮 Planned Features
+Routine installs use the lock and do not require uv. Commit `frontend/package-lock.json` with intentional frontend dependency updates and use `npm ci` for verification.
 
-- [ ] Persistent storage across days (SQLite or file-backed)
-- [ ] Google Calendar integration for scheduling blocks
-- [ ] Quiz answer validation (automated scoring)
-- [ ] Web UI with Streamlit
-- [ ] Multi-subject tracking across exam season
+## Release scope
+
+V1.6 is the local development and portfolio verification baseline. The frontend API URL and backend CORS settings are local defaults. Public hosting needs configurable origins and API URLs, HTTPS, secret management, durable database storage and backups, and a migration strategy. SQLite creates missing tables on startup, but existing schemas need explicit migrations. Shared rate limits and replay state would also need a design if the API runs across multiple workers or replicas.
+
+V2.0 is planned to add post-study check-ins, scored quizzes, persistent learning history, structured agent outputs, bounded provider recovery, and a separately evaluated retrieval component with Tutor citations. ADK Workflow remains the first orchestration candidate after the V1.6 compatibility experiment.
