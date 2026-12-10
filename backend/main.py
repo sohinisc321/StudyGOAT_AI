@@ -29,6 +29,7 @@ CORS:
     The middleware here allows the frontend to communicate with the API.
 """
 
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +38,8 @@ from backend.core.database import engine, Base
 from backend.models import User, StudySession  # noqa: F401 — imported for metadata
 from backend.routers.auth import router as auth_router
 from backend.routers.sessions import router as sessions_router
+
+logger = logging.getLogger("uvicorn.error")
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -54,9 +57,8 @@ async def lifespan(app: FastAPI):
     """
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    print("✅ Database tables ready.")
+    logger.info("Database tables ready.")
     yield
-    print("👋 Server shutting down.")
 
 
 # ─────────────────────────────────────────────────────────────────

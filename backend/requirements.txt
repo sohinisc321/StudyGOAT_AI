@@ -1,13 +1,15 @@
 # StudyGOAT AI — Backend Dependencies
-# Install with: pip install -r backend/requirements.txt
+# Direct backend dependencies. Install from the generated requirements.lock.
 
 # ── Already in root requirements.txt ──────────────────────────────────────
-# google-adk, google-genai, python-dotenv are inherited from the root.
-# Install root requirements first, then this file.
+-r ../requirements.txt
 
 # ── FastAPI stack ──────────────────────────────────────────────────────────
-# FastAPI: the web framework (already installed via google-adk, pinned here)
+# FastAPI: the web framework
 fastapi>=0.115.0
+
+# Auth schemas use Pydantic v2 and its optional email validation support.
+pydantic[email]>=2.0,<3
 
 # Uvicorn: the ASGI server that runs FastAPI
 uvicorn[standard]>=0.34.0
@@ -17,15 +19,13 @@ uvicorn[standard]>=0.34.0
 PyJWT>=2.10.0
 
 bcrypt==4.0.1
-bcrypt>=4.0.0
 
 # python-multipart: required for FastAPI to parse form data (login forms)
 python-multipart>=0.0.9
 
 # ── Database ───────────────────────────────────────────────────────────────
-# SQLAlchemy: ORM — write Python classes instead of raw SQL
-# Already installed via google-adk, pinned here for clarity
-sqlalchemy>=2.0.0
+# The asyncio extra includes greenlet, required by SQLAlchemy's async engine.
+sqlalchemy[asyncio]>=2.0.0
 
 # aiosqlite: async SQLite driver — lets SQLAlchemy work with FastAPI's
 # async event loop without blocking

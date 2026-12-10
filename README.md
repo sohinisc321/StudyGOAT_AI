@@ -89,12 +89,16 @@ studygoat-ai/
 
 ### 1. Clone and set up
 
+Use Python 3.14, Node.js 24, and npm 11. The reference versions are Python
+3.14.3, Node.js 24.13.1, and npm 11.8.0.
+
 ```bash
-git clone https://github.com/yourname/studygoat-ai.git
-cd studygoat-ai
+git clone https://github.com/sohinisc321/StudyGOAT_AI.git
+cd StudyGOAT_AI
 python -m venv venv
-source venv/bin/activate       # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+source venv/bin/activate       # PowerShell: .\venv\Scripts\Activate.ps1
+python -m pip install --require-hashes -r backend/requirements.lock
+python -m pip check
 ```
 
 ### 2. Configure environment variables
@@ -120,10 +124,34 @@ again. Saved study sessions remain available after sign-in.
 ### 3. Run it
 
 ```bash
-python main.py
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-You will be prompted to enter your exam details, mood, and available time interactively.
+In a second terminal, from the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite (normally `http://localhost:5173`). Run
+`npm run build` from `frontend/` to create the production bundle in `dist/`.
+On PowerShell, use `npm.cmd` if script execution policy blocks `npm`.
+
+### Updating the dependency locks
+
+Python direct dependencies are declared in `requirements.txt` and
+`backend/requirements.txt`. After editing them, regenerate the lock from the
+repository root with uv 0.8.15 and review the diff:
+
+```bash
+uv pip compile backend/requirements.txt --universal --python-version 3.14 --generate-hashes --no-strip-extras -o backend/requirements.lock
+```
+
+uv is needed only for regenerating the Python lock. Use `npm ci` for routine
+frontend installs and commit `frontend/package-lock.json` with intentional
+dependency updates.
 
 ---
 
