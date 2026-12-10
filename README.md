@@ -153,6 +153,28 @@ uv is needed only for regenerating the Python lock. Use `npm ci` for routine
 frontend installs and commit `frontend/package-lock.json` with intentional
 dependency updates.
 
+### Running tests
+
+After installing `backend/requirements.lock`, install the test dependencies and
+run the offline suite from the repository root:
+
+```bash
+python -m pip install -r requirements-test.txt
+python -m pytest -q
+```
+
+The offline tests use temporary SQLite databases, a test signing key, and a
+stubbed Gemini model. They require no provider credentials. GitHub Actions
+runs the offline suite and the frontend production build.
+
+To intentionally run the live Gemini smoke tests, export `GOOGLE_API_KEY` in
+your terminal and pass the option below. These tests may consume API quota.
+Selecting the `live_gemini` marker alone leaves the tests skipped.
+
+```bash
+python -m pytest -q tests/test_agents.py --run-live-gemini
+```
+
 ---
 
 ## ⚙️ Key Concepts Used
