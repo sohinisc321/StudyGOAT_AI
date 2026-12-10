@@ -34,6 +34,7 @@ from backend.schemas.session import (
     HistoryResponse,
 )
 from backend.services.pipeline_service import run_pipeline
+from runner.run import PipelineExecutionError, ProviderUnavailable
 
 router = APIRouter(prefix="/sessions", tags=["Study Sessions"], route_class=RedactedValidationRoute)
 SessionId = Annotated[int, Path(ge=1, le=2**63 - 1)]  # SQLite's signed INTEGER limit.
@@ -94,6 +95,10 @@ async def _generate_session(
             )
     except TimeoutError:
         raise HTTPException(status_code=504, detail="Study generation timed out. Try again.") from None
+    except ProviderUnavailable:
+        raise HTTPException(status_code=503, detail="Study generation is currently unavailable.") from None
+    except PipelineExecutionError:
+        raise HTTPException(status_code=502, detail="Study generation did not return a complete plan. Try again.") from None
 
     session = StudySession(
         user_id=user_id,

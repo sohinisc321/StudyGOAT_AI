@@ -68,6 +68,9 @@ PART 2 — Tomorrow's Suggestion (1 paragraph)
     Be specific about which data structure / topic / chapter comes next
     based on the syllabus progression visible in the plan.
 
+    If you suggest a specific same-day time range, put it on a separate line
+    in the format suggested_time: 2:00 PM - 3:00 PM. Otherwise omit that line.
+
 Tone: kind, practical, forward-looking. Avoid vague advice like "just rest more."
 """,
 

@@ -107,8 +107,9 @@ python -m pip check
 cp .env.example .env
 ```
 
-Set `GOOGLE_API_KEY` in `.env` for Gemini. FastAPI also requires `SECRET_KEY`
-in every environment. To generate a signing key for a new installation, run:
+Set `GOOGLE_API_KEY` in `.env` to enable study generation. FastAPI requires
+`SECRET_KEY` in every environment. Health, auth, and history are available
+without a Gemini key. To generate a signing key for a new installation, run:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(32))"
@@ -176,6 +177,21 @@ inputs. Counters, active requests, and replay records are process-local and
 reset on restart. Run a single worker for these limits to apply across the
 whole app.
 
+### Study generation and private inputs
+
+Each request runs the four ADK stages in an isolated in-memory session. The
+API saves a study session after all four stages produce valid text in order
+and MoodAgent supplies an explicit load decision. Incomplete or invalid runs
+return `502`. Missing or unavailable provider credentials return `503`.
+
+The API logs operational metadata such as duration, usage, and safe failure
+categories. ADK debug logging and prompt or response capture in traces are
+disabled in the API process. The search-enabled TutorAgent receives the
+generated plan with verbatim mood and feedback removed, without the original
+conversation. The other agents still use the submitted inputs for planning.
+Saved study inputs and outputs remain available in the account's SQLite history
+until the session is deleted.
+
 ### Updating the dependency locks
 
 Python direct dependencies are declared in `requirements.txt` and
@@ -224,7 +240,7 @@ python -m pytest -q tests/test_agents.py --run-live-gemini
 | Sequential orchestration | `SequentialAgent` wrapping all 4 agents |
 | Session state / memory | `output_key` + `{placeholder}` in instructions |
 | Tool use | `google_search` in `TutorAgent` |
-| Observability | `InMemoryRunner.run_debug` in `runner/run.py` |
+| Execution and privacy | `InMemoryRunner.run_async` in `runner/run.py` |
 | Retry logic | `HttpRetryOptions` in `config.py` |
 
 ---

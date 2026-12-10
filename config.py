@@ -9,6 +9,7 @@ Usage:
     from config import MODEL_NAME, get_retry_config
 """
 
+import logging
 import os
 from dotenv import load_dotenv
 from google.genai import types
@@ -21,17 +22,19 @@ from google.genai import types
 load_dotenv()
 
 # ─────────────────────────────────────────────────────────────────
-# API Key validation
+# Provider credentials and logging privacy
 # ─────────────────────────────────────────────────────────────────
-GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
+def has_gemini_credentials() -> bool:
+    key = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
+    return bool(key.strip() and key.strip() != "PASTE_YOUR_KEY_HERE")
 
-if not GOOGLE_API_KEY:
-    raise EnvironmentError(
-        "\n❌ GOOGLE_API_KEY not found.\n"
-        "   → Copy .env.example to .env\n"
-        "   → Paste your Gemini API key inside it\n"
-        "   → Get a key at: https://aistudio.google.com/app/apikey\n"
-    )
+
+def configure_api_adk_privacy() -> None:
+    # SDK diagnostic messages can include request bodies and provider error payloads.
+    for namespace in ("google_adk", "google_genai"):
+        logging.getLogger(namespace).setLevel(logging.CRITICAL + 1)
+    os.environ["ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS"] = "false"
+    os.environ["OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"] = ""
 
 # ─────────────────────────────────────────────────────────────────
 # Model Configuration
@@ -70,3 +73,4 @@ SESSION_KEY_MOOD     = "mood_summary"
 SESSION_KEY_PLAN     = "study_plan"
 SESSION_KEY_TUTOR    = "tutoring_block"
 SESSION_KEY_TOMORROW = "tomorrow_plan"
+SESSION_KEY_PRIVATE_INPUTS = "private_student_inputs"

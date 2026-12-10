@@ -1,110 +1,120 @@
-"""
-runner/run.py — StudyGOAT Pipeline Runner
-==========================================
+"""Run the ADK sequence in an isolated, short-lived session."""
 
-PURPOSE:
-    Contains the async function that runs the StudyGOAT pipeline end-to-end.
-    Separating this from main.py keeps concerns clean:
-    - main.py handles user input / interactive loop
-    - run.py handles ADK session management and event processing
+import logging
+from collections.abc import AsyncIterator, Iterable
+from contextlib import aclosing
+from uuid import uuid4
 
-HOW InMemoryRunner WORKS:
-    InMemoryRunner is ADK's built-in runner for local development.
-    It manages:
-    - Session creation (each run gets a unique session_id)
-    - Session state (the shared dict where output_key values are stored)
-    - Routing messages to the root agent (studygoat_pipeline)
-
-    run_debug() vs run():
-    - run()       → returns only the final agent's output
-    - run_debug() → returns ALL events from ALL agents in sequence
-    We use run_debug() here so we can display each agent's output separately.
-
-ASYNC DESIGN:
-    ADK's runner methods are async (they await network calls to Gemini).
-    The run_studygoat() function is therefore async too.
-    It is called from main.py with asyncio.run().
-
-USAGE:
-    import asyncio
-    from runner.run import run_studygoat
-    asyncio.run(run_studygoat(user_message))
-"""
-
-import asyncio
+from google.adk.agents.run_config import RunConfig
+from google.adk.events import Event
 from google.adk.runners import InMemoryRunner
+from google.adk.telemetry.context import ContentCapturingMode, TelemetryConfig
+from google.genai import types
+from google.genai.errors import APIError
+
+from config import (
+    SESSION_KEY_MOOD,
+    SESSION_KEY_PLAN,
+    SESSION_KEY_PRIVATE_INPUTS,
+    SESSION_KEY_TOMORROW,
+    SESSION_KEY_TUTOR,
+    has_gemini_credentials,
+)
 from pipeline.studygoat_pipeline import studygoat_pipeline
 from utils.display import display_run_results
 
+logger = logging.getLogger(__name__)
+STAGE_KEYS = {
+    "MoodAgent": SESSION_KEY_MOOD,
+    "PlannerAgent": SESSION_KEY_PLAN,
+    "TutorAgent": SESSION_KEY_TUTOR,
+    "ProgressAgent": SESSION_KEY_TOMORROW,
+}
 
-async def run_studygoat(user_message: str, debug: bool = True) -> list:
-    """
-    Run the full StudyGOAT pipeline for a given student message.
 
-    Args:
-        user_message: The student's input describing their exam, mood, topics, time.
-        debug:        If True, display formatted output for each agent.
-                      If False, return events silently (useful for testing).
+class PipelineExecutionError(RuntimeError):
+    """Generation failed or returned incomplete data."""
 
-    Returns:
-        List of ADK Event objects from all agents in the pipeline.
-    """
-    # InMemoryRunner wraps the root agent and manages session state.
-    # Each call to InMemoryRunner creates a fresh in-memory session store.
-    runner = InMemoryRunner(agent=studygoat_pipeline)
 
-    # run_debug() fires the pipeline and returns one Event per agent.
-    # Each event contains:
-    #   - event.author         → which agent produced it
-    #   - event.content.parts  → the text or tool-use output
-    #   - event.actions.state_delta → what this agent added to session state
-    #   - event.usage_metadata → token counts
-    events = await runner.run_debug(user_message)
+class ProviderUnavailable(PipelineExecutionError):
+    """The generation provider is unconfigured or cannot serve requests."""
 
+
+async def stream_studygoat(user_message: str, *, private_inputs: tuple[str, ...] = ()) -> AsyncIterator[Event]:
+    if not has_gemini_credentials():
+        raise ProviderUnavailable("Gemini credentials are not configured.")
+
+    # Use an opaque identifier rather than an account identity in SDK metadata.
+    run_id = uuid4().hex
+    run_config = RunConfig(telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.NO_CONTENT))
+    try:
+        async with InMemoryRunner(agent=studygoat_pipeline, app_name="studygoat") as runner:
+            session = await runner.session_service.create_session(
+                app_name=runner.app_name,
+                user_id=run_id,
+                state={SESSION_KEY_PRIVATE_INPUTS: private_inputs},
+            )
+            events = runner.run_async(
+                user_id=run_id,
+                session_id=session.id,
+                new_message=types.UserContent(parts=[types.Part(text=user_message)]),
+                run_config=run_config,
+            )
+            async with aclosing(events):
+                async for event in events:
+                    yield event
+    except APIError as exc:
+        logger.warning("Gemini rejected a generation request (status %s).", exc.code)
+        if exc.code in {401, 403, 404, 429} or exc.code >= 500:
+            raise ProviderUnavailable("Gemini is currently unavailable.") from None
+        raise PipelineExecutionError("Gemini rejected the request.") from None
+    except TimeoutError:
+        raise
+    except Exception as exc:
+        logger.warning("ADK execution failed (%s).", type(exc).__name__)
+        raise PipelineExecutionError("ADK execution failed.") from None
+
+
+def get_stage_output(event: Event) -> str | None:
+    """Read only the expected state delta from a completed text event."""
+    if event.error_code or event.error_message or event.interrupted:
+        raise PipelineExecutionError("ADK reported an unsuccessful stage.")
+    if event.finish_reason not in (None, types.FinishReason.STOP, types.FinishReason.FINISH_REASON_UNSPECIFIED):
+        raise PipelineExecutionError("ADK reported an incomplete model response.")
+
+    key = STAGE_KEYS.get(event.author)
+    if (
+        not key or event.partial or not event.is_final_response()
+        or event.get_function_calls() or event.get_function_responses()
+        or event.long_running_tool_ids or not event.content
+        or not any(part.text and not part.thought for part in event.content.parts or ())
+    ):
+        return None
+
+    if key not in event.actions.state_delta:
+        return None
+    output = event.actions.state_delta[key]
+    if not isinstance(output, str) or not output.strip() or len(output) > 20_000:
+        raise PipelineExecutionError(f"{event.author} returned invalid stage text.")
+    return output.strip()
+
+
+async def run_studygoat(user_message: str, debug: bool = True) -> list[Event]:
+    """Collect events for local callers. The API uses the streaming runner directly."""
+    events = [event async for event in stream_studygoat(user_message)]
     if debug:
-        display_run_results(events)
-
+        display_run_results([event for event in events if get_stage_output(event) is not None])
     return events
 
 
-def extract_final_output(events: list) -> str:
-    """
-    Extract just the last agent's text output (ProgressAgent's tomorrow plan).
-    Useful if you want only the final recommendation without intermediate steps.
-
-    Args:
-        events: List of ADK Event objects from run_studygoat()
-
-    Returns:
-        String text of the last event, or empty string if unavailable.
-    """
-    if not events:
-        return ""
-
-    last_event = events[-1]
-    if last_event.content and last_event.content.parts:
-        for part in last_event.content.parts:
-            text = getattr(part, "text", None)
-            if text:
-                return text
-    return ""
-
-
-def extract_all_outputs(events: list) -> dict:
-    """
-    Extract text outputs from all agents as a dictionary.
-    Keys match the output_key values defined in each agent.
-
-    Args:
-        events: List of ADK Event objects from run_studygoat()
-
-    Returns:
-        Dict with keys: mood_summary, study_plan, tutoring_block, tomorrow_plan
-    """
+def extract_all_outputs(events: Iterable[Event]) -> dict[str, str]:
     outputs = {}
     for event in events:
-        agent_name = getattr(event, "author", "")
-        # Read the state_delta to get what this agent stored
-        state_delta = getattr(event.actions, "state_delta", {}) if event.actions else {}
-        outputs.update(state_delta)
+        output = get_stage_output(event)
+        if output is not None:
+            outputs[STAGE_KEYS[event.author]] = output
     return outputs
+
+
+def extract_final_output(events: Iterable[Event]) -> str:
+    return extract_all_outputs(events).get(SESSION_KEY_TOMORROW, "")
