@@ -49,7 +49,7 @@ async def get_current_user(
     Raises HTTP 401 if:
     - No Authorization header is present
     - Token is expired or invalid
-    - User ID from token doesn't exist in the database
+    - User account is missing or deactivated
 
     Args:
         credentials: Extracted automatically from Authorization header
@@ -80,10 +80,10 @@ async def get_current_user(
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
-    if user is None:
+    if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account not found.",
+            detail="User account is unavailable.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

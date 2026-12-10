@@ -1,40 +1,52 @@
-import { createContext, useContext, useState, useEffect } from "react";
-import { getMe } from "../api/client";
+import { useState, useEffect } from "react";
+import { getMe, onSessionExpired } from "../api/client";
+import { AuthContext } from "./useAuth";
 
-const AuthContext = createContext(null);
+const signedOut = { user: null, loading: false, restoreFailed: false };
+const restoring = { ...signedOut, loading: true };
+const restoreFailed = { ...signedOut, restoreFailed: true };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState(() => localStorage.getItem("token") ? restoring : signedOut);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
-  // On app load, check if there's a valid token stored
+  useEffect(() => onSessionExpired(() => setSession(signedOut)), []);
+
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (token) {
-      getMe()
-        .then((res) => setUser(res.data))
-        .catch(() => localStorage.removeItem("token"))
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, []);
+    if (!token) return;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && localStorage.getItem("token") === token;
+
+    getMe(controller.signal)
+      .then(({ data }) => {
+        if (isCurrent()) setSession({ ...signedOut, user: data });
+      })
+      .catch(() => {
+        if (isCurrent()) setSession(restoreFailed);
+      });
+
+    return () => controller.abort();
+  }, [restoreAttempt]);
+
+  const retrySession = () => {
+    setSession(localStorage.getItem("token") ? restoring : signedOut);
+    setRestoreAttempt((attempt) => attempt + 1);
+  };
 
   const loginUser = (token, userData) => {
     localStorage.setItem("token", token);
-    setUser(userData);
+    setSession({ ...signedOut, user: userData });
   };
 
   const logoutUser = () => {
     localStorage.removeItem("token");
-    setUser(null);
+    setSession(signedOut);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, loginUser, logoutUser }}>
+    <AuthContext.Provider value={{ ...session, retrySession, loginUser, logoutUser }}>
       {children}
     </AuthContext.Provider>
   );
 }
-
-export const useAuth = () => useContext(AuthContext);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { login } from "../api/client";
-import { useAuth } from "../context/AuthContext";
+import { getAuthErrorMessage, login } from "../api/client";
+import { useAuth } from "../context/useAuth";
 
 export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
@@ -23,7 +23,7 @@ export default function Login() {
       });
       navigate("/study");
     } catch (err) {
-      setError(err.response?.data?.detail || "Login failed. Check your credentials.");
+      setError(getAuthErrorMessage(err, "Login failed. Check your credentials."));
     } finally {
       setLoading(false);
     }

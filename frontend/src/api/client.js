@@ -4,17 +4,44 @@ const API = axios.create({
   baseURL: "http://localhost:8000",
 });
 
-// Attach JWT token to every request automatically
+const sessionExpiryListeners = new Set();
+
+export function onSessionExpired(listener) {
+  sessionExpiryListeners.add(listener);
+  return () => sessionExpiryListeners.delete(listener);
+}
+
 API.interceptors.request.use((config) => {
+  if (config.url === "/auth/login" || config.url === "/auth/register") return config;
   const token = localStorage.getItem("token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
+API.interceptors.response.use(undefined, (error) => {
+  const token = localStorage.getItem("token");
+  const sentAuthorization = error.config?.headers?.get("Authorization");
+  if (error.response?.status === 401 && token && sentAuthorization === `Bearer ${token}`) {
+    localStorage.removeItem("token");
+    sessionExpiryListeners.forEach((listener) => listener());
+  }
+  return Promise.reject(error);
+});
+
+export function getAuthErrorMessage(error, fallback) {
+  const detail = error.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const entry = detail.find((item) => typeof item?.msg === "string" && item.msg);
+    if (entry) return entry.msg.replace(/^Value error, /, "");
+  }
+  return fallback;
+}
+
 // Auth
 export const register = (data) => API.post("/auth/register", data);
 export const login = (data) => API.post("/auth/login", data);
-export const getMe = () => API.get("/auth/me");
+export const getMe = (signal) => API.get("/auth/me", { signal, timeout: 10_000 });
 
 // Sessions
 export const runSession = (data) => API.post("/sessions/run", data);

@@ -24,6 +24,9 @@ HOW AUTH FLOW WORKS END TO END:
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -38,7 +41,25 @@ from backend.schemas.auth import (
     UserResponse,
 )
 
-router = APIRouter(prefix="/auth", tags=["Authentication"])
+class AuthRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # The default validation response can include the submitted password or body.
+                errors = [
+                    {key: error[key] for key in ("loc", "msg", "type")}
+                    for error in exc.errors()
+                ]
+                raise HTTPException(status_code=422, detail=errors) from None
+
+        return handle
+
+
+router = APIRouter(prefix="/auth", tags=["Authentication"], route_class=AuthRoute)
 
 
 @router.post(
@@ -58,14 +79,6 @@ async def register(
     - Hashes the password before storing
     - Returns a JWT so the user is immediately logged in
     """
-    # Check if email is already registered
-    existing = await db.execute(select(User).where(User.email == body.email))
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
-        )
-
     # Create the user with a hashed password
     user = User(
         email=body.email,
@@ -73,7 +86,17 @@ async def register(
         full_name=body.full_name,
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing_id = await db.scalar(select(User.id).where(User.email == body.email))
+        if existing_id is None:
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        ) from None
     await db.refresh(user)  # Loads the auto-generated id and created_at
 
     # Return a JWT so the user is logged in immediately after registering
