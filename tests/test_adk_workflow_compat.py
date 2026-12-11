@@ -12,11 +12,12 @@ from google.adk.workflow import START, Workflow
 from google.genai import types
 from google.genai.errors import ClientError
 
-from config import MODEL_NAME, SESSION_KEY_PRIVATE_INPUTS
+from config import MODEL_NAME, SESSION_KEY_TUTOR_SYLLABUS
 from pipeline.studygoat_pipeline import studygoat_pipeline
 from runner.run import PipelineExecutionError, STAGE_KEYS, get_stage_output
 
 PRIVATE_NOTE = "synthetic private note"
+SYLLABUS = "Graph traversal and breadth-first search"
 STUDENT_MESSAGE = f"Study graph traversal for 45 minutes. Feedback: {PRIVATE_NOTE}"
 OUTPUTS = {
     "MoodAgent": "Synthetic pacing advice",
@@ -75,7 +76,7 @@ async def collect(orchestration, events):
         session = await runner.session_service.create_session(
             app_name=runner.app_name,
             user_id="offline-probe",
-            state={SESSION_KEY_PRIVATE_INPUTS: (PRIVATE_NOTE,)},
+            state={SESSION_KEY_TUTOR_SYLLABUS: SYLLABUS},
         )
         run_config = RunConfig(
             telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.NO_CONTENT)
@@ -122,10 +123,9 @@ async def test_studygoat_orchestration_contract(orchestration, gemini_stub):
         assert STUDENT_MESSAGE in request_text(progress)
 
     tutor = requests_by_stage["TutorAgent"]
-    assert request_text(tutor) == [OUTPUTS["PlannerAgent"].replace(PRIVATE_NOTE, "[private note removed]")]
+    assert request_text(tutor) == [SYLLABUS]
     assert PRIVATE_NOTE not in tutor.config.system_instruction
-    assert [tool.model_dump(exclude_none=True) for tool in tutor.config.tools] == [{"google_search": {}}]
-    assert all(not request.config.tools for stage, request in requests if stage != "TutorAgent")
+    assert all(not request.config.tools for _, request in requests)
 
     outputs = []
     for event in events:

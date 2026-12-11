@@ -34,7 +34,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.core.body_limit import PostBodyLimitMiddleware
+
 from backend.core.database import engine, Base
+from backend.core.email_identity import normalize_existing_user_emails
 from backend.core.request_limits import AuthRateLimiter, GenerationGate, RequestLimits
 from backend.models import User, StudySession  # noqa: F401 — imported for metadata
 from backend.routers.auth import router as auth_router
@@ -66,6 +69,7 @@ async def lifespan(app: FastAPI):
     app.state.generation_gate = GenerationGate(limits)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await normalize_existing_user_emails(conn)
     logger.info("Database tables ready.")
     yield
 
@@ -76,7 +80,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="StudyGOAT AI API",
     description="Mood-aware adaptive study assistant — backend API",
-    version="1.0.0",
+    version="1.6.0",
     lifespan=lifespan,
 )
 
@@ -86,6 +90,7 @@ app = FastAPI(
 # ─────────────────────────────────────────────────────────────────
 # Allow the React frontend (running on localhost:5173) to call this API.
 # In production, replace the origins list with your actual domain.
+app.add_middleware(PostBodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

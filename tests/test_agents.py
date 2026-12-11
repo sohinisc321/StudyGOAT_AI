@@ -23,7 +23,9 @@ async def test_live_pipeline_completes_each_stage_in_order():
         "TutorAgent": SESSION_KEY_TUTOR,
         "ProgressAgent": SESSION_KEY_TOMORROW,
     }
-    events = await run_studygoat(TIRED_ANXIOUS, debug=False)
+    events = await run_studygoat(
+        TIRED_ANXIOUS, syllabus="Arrays, Stacks, Queues, Trees, and Graphs", debug=False
+    )
     outputs = extract_all_outputs(events)
     completed = {}
     for event in events:
@@ -41,6 +43,8 @@ async def test_live_burnout_gets_light_load():
     from config import SESSION_KEY_MOOD
     from runner.run import extract_all_outputs, run_studygoat
 
-    outputs = extract_all_outputs(await run_studygoat(BURNED_OUT, debug=False))
+    outputs = extract_all_outputs(await run_studygoat(
+        BURNED_OUT, syllabus="Functional groups and reaction mechanisms", debug=False
+    ))
 
     assert re.search(r"\bload:\s*light\b", outputs.get(SESSION_KEY_MOOD, ""), re.IGNORECASE)

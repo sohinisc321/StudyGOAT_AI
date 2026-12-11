@@ -6,7 +6,7 @@ from google.adk.events import Event, EventActions
 from google.adk.models.google_llm import Gemini
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
-from google.genai.errors import ClientError
+from google.genai.errors import ClientError, ServerError
 
 from tests.test_api import bearer, register
 
@@ -141,11 +141,25 @@ def test_keyless_api_keeps_health_and_history_available(api_client):
     assert "API_KEY" not in response.text
 
 
-def test_sdk_failure_details_are_not_returned_or_logged(api_client, monkeypatch, caplog):
+@pytest.mark.parametrize(("failure", "status"), [
+    (401, 503), (403, 503), (404, 503), (429, 503), (500, 503), (503, 503),
+    (400, 502), ("timeout", 504), ("transport", 502),
+])
+def test_sdk_failures_do_not_save_or_expose_details(api_client, monkeypatch, caplog, failure, status):
+    calls = []
+
     async def denied(self, llm_request, stream=False):
-        if llm_request.contents:
-            raise ClientError(404, {"message": "private-provider-error"})
-        yield LlmResponse()
+        instruction = llm_request.config.system_instruction
+        stage = next(name for name in OUTPUTS if f"You are {name}" in instruction)
+        calls.append(stage)
+        if stage == "PlannerAgent":
+            if failure == "timeout":
+                raise TimeoutError("private-provider-error")
+            if failure == "transport":
+                raise ConnectionError("private-provider-error")
+            error = ServerError if failure >= 500 else ClientError
+            raise error(failure, {"message": "private-provider-error"})
+        yield LlmResponse(content=types.ModelContent(parts=[types.Part(text=OUTPUTS[stage][1])]))
 
     caplog.set_level(logging.DEBUG)
     monkeypatch.setenv("GOOGLE_API_KEY", "offline-test-placeholder")
@@ -154,16 +168,20 @@ def test_sdk_failure_details_are_not_returned_or_logged(api_client, monkeypatch,
 
     response = api_client.post("/sessions/run", headers=headers, json=STUDY_INPUT)
 
-    assert response.status_code == 503
+    assert response.status_code == status
+    assert calls == ["MoodAgent", "PlannerAgent"]
     assert "private-provider-error" not in response.text
     assert "private-provider-error" not in caplog.text
-    assert "Gemini rejected a generation request (status 404)." in caplog.text
+    if isinstance(failure, int):
+        assert f"Gemini rejected a generation request (status {failure})." in caplog.text
     assert api_client.get("/sessions/history", headers=headers).json()["total"] == 0
 
 
-def test_tutor_receives_only_the_redacted_plan_and_api_logs_are_private(api_client, monkeypatch, caplog, capsys):
-    mood = "private-mood-marker with details"
+@pytest.mark.parametrize("mood", ["tired", "a", "private-mood-marker with details"])
+def test_tutor_receives_only_the_syllabus_and_api_logs_are_private(api_client, monkeypatch, caplog, capsys, mood):
     feedback = "private-reflection-marker"
+    syllabus = "Review a tired-brain mnemonic for arrays."
+    paraphrase = "family stress"
     tutor_calls = []
     sdk_logger = logging.getLogger("google_adk.google.adk.models.google_llm")
 
@@ -177,15 +195,16 @@ def test_tutor_receives_only_the_redacted_plan_and_api_logs_are_private(api_clie
         if agent == "TutorAgent":
             tutor_calls.append(contents)
             assert len(llm_request.contents) == 1
-            assert "Review arrays" in contents
-            assert "[private note removed]" in contents
+            assert contents == syllabus
+            assert not llm_request.config.tools
             provider_request = llm_request.model_dump_json().lower()
             assert "private-mood-marker" not in provider_request
             assert feedback not in provider_request
-            assert "Syllabus topics:" not in contents
+            assert paraphrase not in provider_request
+            assert "synthetic-private-exam-label" not in provider_request
         text = OUTPUTS[agent][1]
         if agent == "PlannerAgent":
-            text = f"{text}\n{mood.upper()}\n{feedback}"
+            text = f"{text}\n{mood.upper()}\n{feedback}\n{paraphrase}"
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
 
     caplog.set_level(logging.DEBUG)
@@ -194,7 +213,10 @@ def test_tutor_receives_only_the_redacted_plan_and_api_logs_are_private(api_clie
     headers = bearer(register(api_client, "private@example.com"))
 
     response = api_client.post(
-        "/sessions/run", headers=headers, json=STUDY_INPUT | {"mood_input": mood, "yesterday_input": feedback}
+        "/sessions/run", headers=headers, json=STUDY_INPUT | {
+            "syllabus": syllabus, "exam_topic": "synthetic-private-exam-label",
+            "mood_input": mood, "yesterday_input": feedback,
+        },
     )
 
     assert response.status_code == 201
@@ -204,3 +226,23 @@ def test_tutor_receives_only_the_redacted_plan_and_api_logs_are_private(api_clie
     captured = caplog.text + output.out + output.err
     assert "private-mood-marker" not in captured.lower()
     assert feedback not in captured.lower()
+
+
+@pytest.mark.parametrize(("line", "expected"), [
+    ("load: light", "light"), ("**load:** light", "light"), ("load: **heavy**", "heavy"),
+    ("load: light.", "light"), ("**load: medium**", "medium"),
+    ("__load__: `HEAVY`.", "heavy"), ("load: urgent", None), ("load: light or heavy", None),
+    ("load: **light", None), ("load: light\n**load:** medium", None),
+    ("load: light\n**load:** urgent", None), ("load: light\n- load: medium", None),
+    ("Yesterday the load was light.", None),
+])
+def test_load_format_requires_one_explicit_supported_value(line, expected, monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "test-only-signing-key-" * 2)
+    from backend.services.pipeline_service import _parse_load
+    from runner.run import PipelineExecutionError
+
+    if expected is None:
+        with pytest.raises(PipelineExecutionError):
+            _parse_load(line)
+    else:
+        assert _parse_load(line) == expected

@@ -15,9 +15,9 @@ from google.genai.errors import APIError
 from config import (
     SESSION_KEY_MOOD,
     SESSION_KEY_PLAN,
-    SESSION_KEY_PRIVATE_INPUTS,
     SESSION_KEY_TOMORROW,
     SESSION_KEY_TUTOR,
+    SESSION_KEY_TUTOR_SYLLABUS,
     has_gemini_credentials,
 )
 from pipeline.studygoat_pipeline import studygoat_pipeline
@@ -40,7 +40,7 @@ class ProviderUnavailable(PipelineExecutionError):
     """The generation provider is unconfigured or cannot serve requests."""
 
 
-async def stream_studygoat(user_message: str, *, private_inputs: tuple[str, ...] = ()) -> AsyncIterator[Event]:
+async def stream_studygoat(user_message: str, *, syllabus: str) -> AsyncIterator[Event]:
     if not has_gemini_credentials():
         raise ProviderUnavailable("Gemini credentials are not configured.")
 
@@ -52,7 +52,7 @@ async def stream_studygoat(user_message: str, *, private_inputs: tuple[str, ...]
             session = await runner.session_service.create_session(
                 app_name=runner.app_name,
                 user_id=run_id,
-                state={SESSION_KEY_PRIVATE_INPUTS: private_inputs},
+                state={SESSION_KEY_TUTOR_SYLLABUS: syllabus},
             )
             events = runner.run_async(
                 user_id=run_id,
@@ -99,9 +99,9 @@ def get_stage_output(event: Event) -> str | None:
     return output.strip()
 
 
-async def run_studygoat(user_message: str, debug: bool = True) -> list[Event]:
+async def run_studygoat(user_message: str, *, syllabus: str, debug: bool = True) -> list[Event]:
     """Collect events for local callers. The API uses the streaming runner directly."""
-    events = [event async for event in stream_studygoat(user_message)]
+    events = [event async for event in stream_studygoat(user_message, syllabus=syllabus)]
     if debug:
         display_run_results([event for event in events if get_stage_output(event) is not None])
     return events

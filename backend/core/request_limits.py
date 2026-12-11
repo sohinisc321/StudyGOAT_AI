@@ -5,7 +5,10 @@ from __future__ import annotations
 import os
 from collections import OrderedDict
 from dataclasses import dataclass
+from hashlib import blake2b
+from ipaddress import IPv6Address, ip_address
 from math import ceil
+from secrets import token_bytes
 from time import monotonic
 from typing import Annotated, TYPE_CHECKING
 
@@ -41,26 +44,47 @@ class _AuthBucket:
 class AuthRateLimiter:
     window_seconds = 60
     max_buckets = 4096
+    overflow_slots = 128
 
     def __init__(self, limits: RequestLimits):
         self._limits = {"login": limits.auth_login_limit, "register": limits.auth_register_limit}
         self._buckets: OrderedDict[tuple[str, str], _AuthBucket] = OrderedDict()
+        self._overflow: dict[tuple[str, int], _AuthBucket] = {}
+        self._overflow_key = token_bytes(16)
 
     def check(self, endpoint: str, peer: str) -> None:
         now = monotonic()
         while self._buckets and next(iter(self._buckets.values())).expires_at <= now:
             self._buckets.popitem(last=False)
 
+        peer = self._peer_group(peer)
         key = (endpoint, peer)
         bucket = self._buckets.get(key)
         if bucket is None:
             if len(self._buckets) >= self.max_buckets:
-                self._reject(next(iter(self._buckets.values())).expires_at - now)
-            bucket = self._buckets[key] = _AuthBucket(now + self.window_seconds)
+                digest = blake2b(peer.encode(), key=self._overflow_key, digest_size=8).digest()
+                slot = (endpoint, int.from_bytes(digest) % self.overflow_slots)
+                bucket = self._overflow.get(slot)
+                if bucket is None or bucket.expires_at <= now:
+                    bucket = self._overflow[slot] = _AuthBucket(now + self.window_seconds)
+            else:
+                bucket = self._buckets[key] = _AuthBucket(now + self.window_seconds)
 
         if bucket.attempts >= self._limits[endpoint]:
             self._reject(bucket.expires_at - now)
         bucket.attempts += 1
+
+    @staticmethod
+    def _peer_group(peer: str) -> str:
+        try:
+            address = ip_address(peer)
+        except ValueError:
+            return peer
+        if isinstance(address, IPv6Address):
+            if address.ipv4_mapped is not None:
+                return str(address.ipv4_mapped)
+            return str(IPv6Address((int(address) >> 64) << 64))
+        return str(address)
 
     @staticmethod
     def _reject(seconds: float) -> None:

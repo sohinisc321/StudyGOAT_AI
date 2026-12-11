@@ -20,6 +20,7 @@ def test_backend_starts_and_serves_health_and_openapi(api_client):
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
     assert openapi.status_code == 200
+    assert openapi.json()["info"]["version"] == "1.6.0"
     assert "/sessions/run" in openapi.json()["paths"]
 
 
@@ -85,7 +86,7 @@ def generated_session(api_client, monkeypatch):
         for previous in handoffs.get(agent, []):
             assert stages[previous] in instruction
         if agent == "TutorAgent":
-            assert [part.text for content in llm_request.contents for part in content.parts] == [stages["PlannerAgent"]]
+            assert [part.text for content in llm_request.contents for part in content.parts] == ["Arrays"]
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=stages[agent])]))
 
     monkeypatch.setenv("GOOGLE_API_KEY", "offline-test-placeholder")

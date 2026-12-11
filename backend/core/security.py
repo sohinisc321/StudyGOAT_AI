@@ -24,6 +24,7 @@ def _load_signing_key() -> str:
             "Set SECRET_KEY using at least 32 random bytes. "
             "A blank value or the legacy fallback is invalid."
         )
+    # Preserve the exact signing bytes for previously configured keys.
     return key
 
 
