@@ -222,6 +222,9 @@ runs the offline suite, the frontend auth tests, and the frontend production
 build. To run the browser API client tests with Node, run `npm test` from
 `frontend/` after `npm ci`.
 
+See the [offline ADK Workflow and Gemini compatibility assessment](docs/adk-workflow-compatibility.md)
+for the orchestration comparison and model access requirements.
+
 To intentionally run the live Gemini smoke tests, export `GOOGLE_API_KEY` in
 your terminal and pass the option below. These tests may consume API quota.
 Selecting the `live_gemini` marker alone leaves the tests skipped.
