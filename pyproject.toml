@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "live_gemini: sends requests to Gemini and may consume API quota",
+]
