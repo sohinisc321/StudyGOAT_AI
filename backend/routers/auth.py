@@ -24,8 +24,6 @@ HOW AUTH FLOW WORKS END TO END:
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -33,6 +31,7 @@ from sqlalchemy import select
 from backend.core.database import get_db
 from backend.core.security import hash_password, verify_password, create_access_token
 from backend.core.dependencies import get_current_user
+from backend.core.validation import RedactedValidationRoute
 from backend.models.user import User
 from backend.schemas.auth import (
     RegisterRequest,
@@ -41,25 +40,7 @@ from backend.schemas.auth import (
     UserResponse,
 )
 
-class AuthRoute(APIRoute):
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-
-        async def handle(request):
-            try:
-                return await handler(request)
-            except RequestValidationError as exc:
-                # The default validation response can include the submitted password or body.
-                errors = [
-                    {key: error[key] for key in ("loc", "msg", "type")}
-                    for error in exc.errors()
-                ]
-                raise HTTPException(status_code=422, detail=errors) from None
-
-        return handle
-
-
-router = APIRouter(prefix="/auth", tags=["Authentication"], route_class=AuthRoute)
+router = APIRouter(prefix="/auth", tags=["Authentication"], route_class=RedactedValidationRoute)
 
 
 @router.post(

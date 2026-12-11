@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getAuthErrorMessage, register } from "../api/client";
+import { getApiErrorMessage, register } from "../api/client";
 import { useAuth } from "../context/useAuth";
 
 export default function Register() {
@@ -27,7 +27,7 @@ export default function Register() {
       });
       navigate("/study");
     } catch (err) {
-      setError(getAuthErrorMessage(err, "Registration failed. Try again."));
+      setError(getApiErrorMessage(err, "Registration failed. Try again."));
     } finally {
       setLoading(false);
     }

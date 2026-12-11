@@ -14,9 +14,12 @@ SCHEMAS:
     HistoryResponse     → list of SessionSummary   (history page)
 """
 
-from pydantic import BaseModel
+import re
 from datetime import datetime
-from typing import Optional
+from decimal import Decimal
+from typing import Annotated, Optional
+
+from pydantic import BaseModel, StringConstraints, field_validator
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -24,15 +27,29 @@ from typing import Optional
 # ─────────────────────────────────────────────────────────────────
 
 class RunSessionRequest(BaseModel):
-    """
-    Body for POST /sessions/run
-    Matches the fields collected by main.py's interactive mode.
-    """
-    exam_topic: str
-    syllabus: str
-    hours_available: str
-    mood_input: str
-    yesterday_input: Optional[str] = "This is my first planning session."
+    """Validated input for a new study session."""
+
+    exam_topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    syllabus: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    hours_available: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
+    mood_input: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    yesterday_input: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+    @field_validator("hours_available")
+    @classmethod
+    def validate_hours(cls, value: str) -> str:
+        message = "Enter a decimal number of hours greater than 0 and at most 24."
+        if not re.fullmatch(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", value):
+            raise ValueError(message)
+        hours = Decimal(value)
+        if not 0 < hours <= 24:
+            raise ValueError(message)
+        return format(hours.normalize(), "f")
+
+    @field_validator("yesterday_input")
+    @classmethod
+    def normalize_optional_feedback(cls, value: str | None) -> str | None:
+        return value or None
 
 
 # ─────────────────────────────────────────────────────────────────
