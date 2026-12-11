@@ -69,7 +69,7 @@ def generated_session(api_client, monkeypatch):
 
     stages = {
         "MoodAgent": "load: light\nmessage: Start with one topic.",
-        "PlannerAgent": "Review arrays for 25 minutes.",
+        "PlannerAgent": "25 min — Arrays — Review indexed access.",
         "TutorAgent": "Arrays store indexed values.\n1. What is an index?",
         "ProgressAgent": "Review arrays again tomorrow.",
     }
@@ -86,8 +86,9 @@ def generated_session(api_client, monkeypatch):
         for previous in handoffs.get(agent, []):
             assert stages[previous] in instruction
         if agent == "TutorAgent":
-            assert [part.text for content in llm_request.contents for part in content.parts] == ["Arrays"]
-        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=stages[agent])]))
+            assert [part.text for content in llm_request.contents for part in content.parts] == ['["Arrays"]']
+        text = "Study: 1 | 25 | Review indexed access." if agent == "PlannerAgent" else stages[agent]
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
 
     monkeypatch.setenv("GOOGLE_API_KEY", "offline-test-placeholder")
     monkeypatch.setattr(Gemini, "generate_content_async", generate)

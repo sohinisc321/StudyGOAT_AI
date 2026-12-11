@@ -178,9 +178,10 @@ def test_sdk_failures_do_not_save_or_expose_details(api_client, monkeypatch, cap
 
 
 @pytest.mark.parametrize("mood", ["tired", "a", "private-mood-marker with details"])
-def test_tutor_receives_only_the_syllabus_and_api_logs_are_private(api_client, monkeypatch, caplog, capsys, mood):
+def test_tutor_receives_only_a_scheduled_topic_and_api_logs_are_private(api_client, monkeypatch, caplog, capsys, mood):
     feedback = "private-reflection-marker"
-    syllabus = "Review a tired-brain mnemonic for arrays."
+    topic = "Review a tired-brain mnemonic for arrays."
+    syllabus = f"Graphs, {topic}"
     paraphrase = "family stress"
     tutor_calls = []
     sdk_logger = logging.getLogger("google_adk.google.adk.models.google_llm")
@@ -195,7 +196,7 @@ def test_tutor_receives_only_the_syllabus_and_api_logs_are_private(api_client, m
         if agent == "TutorAgent":
             tutor_calls.append(contents)
             assert len(llm_request.contents) == 1
-            assert contents == syllabus
+            assert contents == f'["{topic}"]'
             assert not llm_request.config.tools
             provider_request = llm_request.model_dump_json().lower()
             assert "private-mood-marker" not in provider_request
@@ -204,7 +205,7 @@ def test_tutor_receives_only_the_syllabus_and_api_logs_are_private(api_client, m
             assert "synthetic-private-exam-label" not in provider_request
         text = OUTPUTS[agent][1]
         if agent == "PlannerAgent":
-            text = f"{text}\n{mood.upper()}\n{feedback}\n{paraphrase}"
+            text = f"Study: 2 | 25 | Synthetic planner goal: {mood.upper()} {feedback} {paraphrase}"
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
 
     caplog.set_level(logging.DEBUG)

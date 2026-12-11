@@ -24,7 +24,7 @@ async def test_live_pipeline_completes_each_stage_in_order():
         "ProgressAgent": SESSION_KEY_TOMORROW,
     }
     events = await run_studygoat(
-        TIRED_ANXIOUS, syllabus="Arrays, Stacks, Queues, Trees, and Graphs", debug=False
+        TIRED_ANXIOUS, syllabus="Arrays, Stacks, Queues, Trees, Graphs", hours_available="3", debug=False
     )
     outputs = extract_all_outputs(events)
     completed = {}
@@ -44,7 +44,7 @@ async def test_live_burnout_gets_light_load():
     from runner.run import extract_all_outputs, run_studygoat
 
     outputs = extract_all_outputs(await run_studygoat(
-        BURNED_OUT, syllabus="Functional groups and reaction mechanisms", debug=False
+        BURNED_OUT, syllabus="Functional groups, Reaction mechanisms", hours_available="1", debug=False
     ))
 
     assert re.search(r"\bload:\s*light\b", outputs.get(SESSION_KEY_MOOD, ""), re.IGNORECASE)

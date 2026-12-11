@@ -15,7 +15,7 @@ HOW SEQUENTIAL AGENT WORKS:
     Flow:
         MoodAgent → state["mood_summary"] is set
         PlannerAgent reads {mood_summary} → state["study_plan"] is set
-        TutorAgent receives only the syllabus from explicit session state
+        TutorAgent receives only the validated scheduled topics from session state
             → state["tutoring_block"] is set
         ProgressAgent reads {study_plan} + {tutoring_block} → state["tomorrow_plan"] is set
 

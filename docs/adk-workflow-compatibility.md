@@ -19,7 +19,7 @@ The [test](../tests/test_adk_workflow_compat.py) runs the production sequence an
 | --- | --- | --- |
 | Stage order and session state | Mood → Planner → Tutor → Progress. Four text outputs are written to their expected state keys. | Same order and state keys. |
 | Request context | Planner and Progress receive the original study request in the conversation history alongside upstream outputs. | Planner receives Mood's output as its sole message. Progress receives Tutor's output as its sole message. Both still get the configured state values in their system instructions. |
-| Tutor input isolation | The Tutor callback sends only the supplied syllabus. The request has no Search tool. | Same request contents and tool configuration. |
+| Tutor input isolation | The Tutor callback sends only the validated syllabus labels scheduled by Planner. The request has no Search tool. | Same request contents and tool configuration. |
 | Successful events | The existing stage extractor reads all four text outputs. Each accepted event exposes the injected token usage. | Same stage extractor and token usage visibility in the stubbed run. |
 | Planner provider failure | Mood completes. The runner raises the synthetic `ClientError` with code 429. Tutor and Progress are never called. | Same stopped execution and exception. Workflow emits a root error event before raising. The current extractor would treat that event as a stage failure, which could mask the existing provider-specific API response if the root were swapped directly. |
 
@@ -33,6 +33,6 @@ The Workflow graph is viable on the pinned SDK. It changes how the app supplies 
 
 ## V2 migration criteria
 
-1. Define stage inputs explicitly. Pass the Planner the subjects, time budget, preferences, and validated pacing summary it needs. Preserve Tutor's syllabus-only context boundary. Give Progress explicit study inputs and learning history as those features become available.
+1. Define stage inputs explicitly. Pass the Planner the subjects, time budget, preferences, and validated pacing summary it needs. Preserve Tutor's boundary around scheduled academic topics. Give Progress explicit study inputs and learning history as those features become available.
 2. Preserve the API's complete-or-fail persistence contract. Verify error mapping, cancellation and timeouts, missing or empty stage output, and failure events before switching the production runner.
 3. Evaluate structured outputs, retry limits, and checkpoints separately. Add live Gemini verification only with approval and a fixed budget. Revisit the ADK upgrade in isolation if a future release removes `SequentialAgent` before the V2 runner is ready.
