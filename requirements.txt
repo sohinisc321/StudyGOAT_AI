@@ -1,5 +1,6 @@
 # StudyGOAT AI — Python Dependencies
-# Install with: pip install -r requirements.txt
+# Direct dependencies shared with the backend. Install the full app from
+# backend/requirements.lock as described in the README.
 
 # Google Agent Development Kit (ADK) — core framework for building agents
 # Includes: Agent, SequentialAgent, InMemoryRunner, google_search tool
