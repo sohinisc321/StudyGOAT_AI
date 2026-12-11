@@ -4,10 +4,10 @@
 
 # Google Agent Development Kit (ADK) — core framework for building agents
 # Includes: Agent, SequentialAgent, InMemoryRunner, google_search tool
-google-adk>=1.18.0
+google-adk==2.16.0
 
 # Google Generative AI SDK — needed for types like HttpRetryOptions
-google-genai>=1.45.0
+google-genai==3.9.0
 
 # Environment variable management — loads .env file into os.environ
 python-dotenv>=1.0.0

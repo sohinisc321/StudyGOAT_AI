@@ -37,11 +37,48 @@ def test_concurrent_registration_creates_one_account(api_client):
     credentials = {"email": "duplicate@example.com", "password": "offline-test-password"}
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        requests = [executor.submit(api_client.post, "/auth/register", json=credentials) for _ in range(2)]
+        requests = [
+            executor.submit(api_client.post, "/auth/register", json={**credentials, "email": email})
+            for email in ("Duplicate@EXAMPLE.com", "duplicate@example.com")
+        ]
         statuses = sorted(request.result().status_code for request in requests)
 
     assert statuses == [201, 409]
     assert api_client.post("/auth/login", json=credentials).status_code == 200
+
+
+def test_account_casefolding_applies_to_registration_and_login(api_client):
+    credentials = {"email": "  Straße@Example.com  ", "password": "offline-test-password"}
+    response = api_client.post("/auth/register", json=credentials)
+    assert response.status_code == 201
+    assert response.json()["email"] == "strasse@example.com"
+    assert api_client.post("/auth/register", json={**credentials, "email": "STRASSE@example.com"}).status_code == 409
+    login = api_client.post("/auth/login", json={**credentials, "email": " STRASSE@example.COM "})
+    assert login.status_code == 200
+    assert login.json()["user_id"] == response.json()["user_id"]
+
+
+def test_name_limit_and_login_password_byte_limit_precede_password_work(api_client, monkeypatch):
+    def unexpected_work(*args):
+        pytest.fail("Invalid input reached bcrypt.")
+
+    monkeypatch.setattr("backend.routers.auth.hash_password", unexpected_work)
+    monkeypatch.setattr("backend.routers.auth.verify_password", unexpected_work)
+    credentials = {"email": "long@example.com", "password": "offline-test-password"}
+    name = api_client.post("/auth/register", json={**credentials, "full_name": "a" * 101})
+    assert name.status_code == 422
+    assert name.json()["detail"][0]["loc"] == ["body", "full_name"]
+    password = api_client.post("/auth/login", json={**credentials, "password": "é" * 2049})
+    assert password.status_code == 422
+    assert password.json()["detail"][0]["loc"] == ["body", "password"]
+
+
+def test_name_and_legacy_login_password_accept_exact_limits(api_client):
+    credentials = {"email": "boundary@example.com", "password": "a" * 72}
+    response = api_client.post("/auth/register", json={**credentials, "full_name": " " + "é" * 100 + " "})
+    assert response.status_code == 201 and response.json()["full_name"] == "é" * 100
+    login = api_client.post("/auth/login", json={**credentials, "password": "a" * 72 + "é" * 2012})
+    assert login.status_code == 200
 
 
 @pytest.mark.parametrize("password", ["é" * 36, "a" * 72], ids=["multibyte", "ascii"])

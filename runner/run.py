@@ -13,15 +13,16 @@ from google.genai import types
 from google.genai.errors import APIError
 
 from config import (
+    MAX_STAGE_OUTPUT_CHARS,
     SESSION_KEY_MOOD,
     SESSION_KEY_PLAN,
-    SESSION_KEY_PRIVATE_INPUTS,
     SESSION_KEY_TOMORROW,
     SESSION_KEY_TUTOR,
     has_gemini_credentials,
 )
 from pipeline.studygoat_pipeline import studygoat_pipeline
 from utils.display import display_run_results
+from utils.study_plan import plan_state
 
 logger = logging.getLogger(__name__)
 STAGE_KEYS = {
@@ -40,7 +41,7 @@ class ProviderUnavailable(PipelineExecutionError):
     """The generation provider is unconfigured or cannot serve requests."""
 
 
-async def stream_studygoat(user_message: str, *, private_inputs: tuple[str, ...] = ()) -> AsyncIterator[Event]:
+async def stream_studygoat(user_message: str, *, syllabus: str, hours_available: str) -> AsyncIterator[Event]:
     if not has_gemini_credentials():
         raise ProviderUnavailable("Gemini credentials are not configured.")
 
@@ -52,7 +53,7 @@ async def stream_studygoat(user_message: str, *, private_inputs: tuple[str, ...]
             session = await runner.session_service.create_session(
                 app_name=runner.app_name,
                 user_id=run_id,
-                state={SESSION_KEY_PRIVATE_INPUTS: private_inputs},
+                state=plan_state(syllabus, hours_available),
             )
             events = runner.run_async(
                 user_id=run_id,
@@ -94,14 +95,18 @@ def get_stage_output(event: Event) -> str | None:
     if key not in event.actions.state_delta:
         return None
     output = event.actions.state_delta[key]
-    if not isinstance(output, str) or not output.strip() or len(output) > 20_000:
+    if not isinstance(output, str) or not output.strip() or len(output) > MAX_STAGE_OUTPUT_CHARS:
         raise PipelineExecutionError(f"{event.author} returned invalid stage text.")
     return output.strip()
 
 
-async def run_studygoat(user_message: str, debug: bool = True) -> list[Event]:
+async def run_studygoat(
+    user_message: str, *, syllabus: str, hours_available: str, debug: bool = True
+) -> list[Event]:
     """Collect events for local callers. The API uses the streaming runner directly."""
-    events = [event async for event in stream_studygoat(user_message)]
+    events = [
+        event async for event in stream_studygoat(user_message, syllabus=syllabus, hours_available=hours_available)
+    ]
     if debug:
         display_run_results([event for event in events if get_stage_output(event) is not None])
     return events

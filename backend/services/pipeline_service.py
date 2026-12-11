@@ -8,9 +8,9 @@ from time import monotonic
 
 from backend.schemas.session import AgentOutput
 from runner.run import PipelineExecutionError, STAGE_KEYS, get_stage_output, stream_studygoat
+from utils.study_plan import parse_load
 
 logger = logging.getLogger(__name__)
-LOAD_LINE = re.compile(r"load\s*:\s*(light|medium|heavy)", re.IGNORECASE)
 CLOCK = r"(?:0?[1-9]|1[0-2]):[0-5][0-9]\s*(?:AM|PM)"
 SUGGESTED_RANGE = re.compile(rf"({CLOCK})\s*(?:-|–|to)\s*({CLOCK})", re.IGNORECASE)
 
@@ -60,7 +60,7 @@ Please help me plan realistically and not over-commit.
     seen_events: set[str] = set()
     load_decision = None
 
-    async with aclosing(stream_studygoat(user_message, private_inputs=(mood_input, yesterday_input))) as events:
+    async with aclosing(stream_studygoat(user_message, syllabus=syllabus, hours_available=hours_available)) as events:
         remaining_stages = iter(STAGE_KEYS)
         expected = next(remaining_stages)
         async for event in events:
@@ -104,11 +104,10 @@ Please help me plan realistically and not over-commit.
 
 
 def _parse_load(text: str) -> str:
-    lines = [line.strip() for line in text.splitlines() if re.match(r"\s*load\s*:", line, re.IGNORECASE)]
-    match = LOAD_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
-    if not match:
-        raise PipelineExecutionError("MoodAgent did not report one valid load decision.")
-    return match[1].lower()
+    try:
+        return parse_load(text)
+    except ValueError as exc:
+        raise PipelineExecutionError(str(exc)) from None
 
 
 def _parse_suggested_time(text: str) -> str | None:

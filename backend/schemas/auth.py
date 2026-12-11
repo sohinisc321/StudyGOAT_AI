@@ -28,9 +28,12 @@ SCHEMAS IN THIS FILE:
     UserResponse     → GET /auth/me         (server → client)
 """
 
-from pydantic import BaseModel, EmailStr, field_validator
 from datetime import datetime
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel, EmailStr, StringConstraints, field_validator
+
+from backend.core.email_identity import canonical_email
 from backend.core.security import BCRYPT_MAX_PASSWORD_BYTES
 
 
@@ -38,11 +41,16 @@ from backend.core.security import BCRYPT_MAX_PASSWORD_BYTES
 # Inbound schemas (client → server)
 # ─────────────────────────────────────────────────────────────────
 
+AccountEmail = Annotated[EmailStr, AfterValidator(canonical_email)]
+FullName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+MAX_LOGIN_PASSWORD_BYTES = 4096
+
+
 class RegisterRequest(BaseModel):
     """Body for POST /auth/register"""
-    email: EmailStr           # Pydantic validates email format automatically
+    email: AccountEmail
     password: str
-    full_name: str | None = None
+    full_name: FullName | None = None
 
     @field_validator("password")
     @classmethod
@@ -56,8 +64,15 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     """Body for POST /auth/login"""
-    email: EmailStr
+    email: AccountEmail
     password: str
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_size(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > MAX_LOGIN_PASSWORD_BYTES:
+            raise ValueError(f"Password must be at most {MAX_LOGIN_PASSWORD_BYTES} bytes when encoded as UTF-8.")
+        return value
 
 
 # ─────────────────────────────────────────────────────────────────

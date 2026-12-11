@@ -7,6 +7,53 @@ import pytest
 
 from tests.test_api import bearer, register
 
+
+def test_full_auth_table_uses_bounded_overflow_and_preserves_existing_peers(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setenv("SECRET_KEY", "test-only-signing-key-" * 2)
+    from backend.core import request_limits
+
+    now = 1.0
+    monkeypatch.setattr(request_limits, "monotonic", lambda: now)
+    limiter = request_limits.AuthRateLimiter(
+        request_limits.RequestLimits(auth_login_limit=2, auth_register_limit=1)
+    )
+    limiter.overflow_slots = 1
+    for peer in range(limiter.max_buckets):
+        limiter.check("login", f"test-peer-{peer}")
+
+    limiter.check("login", "203.0.113.20")
+    limiter.check("login", "203.0.113.21")
+    with pytest.raises(HTTPException) as error:
+        limiter.check("login", "203.0.113.22")
+    assert error.value.status_code == 429 and error.value.headers["Retry-After"] == "60"
+    assert len(limiter._buckets) == limiter.max_buckets
+    assert len(limiter._overflow) == 1
+
+    limiter.check("login", "test-peer-0")
+    with pytest.raises(HTTPException):
+        limiter.check("login", "test-peer-0")
+    limiter.check("register", "203.0.113.22")
+    now += 60
+    limiter.check("login", "203.0.113.22")
+    assert len(limiter._buckets) == 1
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("2001:db8:a:b::1", "2001:db8:a:b:1234::2"),
+    ("203.0.113.20", "::ffff:203.0.113.20"),
+])
+def test_equivalent_ip_sources_share_an_auth_limit(first, second, monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setenv("SECRET_KEY", "test-only-signing-key-" * 2)
+    from backend.core.request_limits import AuthRateLimiter, RequestLimits
+
+    limiter = AuthRateLimiter(RequestLimits(auth_login_limit=1))
+    limiter.check("login", first)
+    with pytest.raises(HTTPException) as error:
+        limiter.check("login", second)
+    assert error.value.status_code == 429
+
 STUDY_INPUT = {
     "exam_topic": "Algorithms",
     "syllabus": "Arrays",

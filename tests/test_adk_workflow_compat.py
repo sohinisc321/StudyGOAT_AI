@@ -12,15 +12,17 @@ from google.adk.workflow import START, Workflow
 from google.genai import types
 from google.genai.errors import ClientError
 
-from config import MODEL_NAME, SESSION_KEY_PRIVATE_INPUTS
+from config import MODEL_NAME
 from pipeline.studygoat_pipeline import studygoat_pipeline
 from runner.run import PipelineExecutionError, STAGE_KEYS, get_stage_output
+from utils.study_plan import plan_state
 
 PRIVATE_NOTE = "synthetic private note"
+SYLLABUS = "Graph traversal, Breadth-first search"
 STUDENT_MESSAGE = f"Study graph traversal for 45 minutes. Feedback: {PRIVATE_NOTE}"
 OUTPUTS = {
-    "MoodAgent": "Synthetic pacing advice",
-    "PlannerAgent": f"Study breadth-first search. Feedback: {PRIVATE_NOTE}",
+    "MoodAgent": "load: light\nSynthetic pacing advice",
+    "PlannerAgent": "25 min — Breadth-first search — Trace the queue.",
     "TutorAgent": "Synthetic explanation of breadth-first search",
     "ProgressAgent": "Synthetic follow-up plan",
 }
@@ -48,8 +50,9 @@ def gemini_stub(monkeypatch):
             requests.append((stage, llm_request))
             if stage == fail_at:
                 raise ClientError(429, {"message": "synthetic quota error"})
+            text = "Study: 2 | 25 | Trace the queue." if stage == "PlannerAgent" else OUTPUTS[stage]
             yield LlmResponse(
-                content=types.ModelContent(parts=[types.Part(text=OUTPUTS[stage])]),
+                content=types.ModelContent(parts=[types.Part(text=text)]),
                 finish_reason=types.FinishReason.STOP,
                 usage_metadata=types.GenerateContentResponseUsageMetadata(
                     prompt_token_count=8, candidates_token_count=4, total_token_count=12
@@ -75,7 +78,7 @@ async def collect(orchestration, events):
         session = await runner.session_service.create_session(
             app_name=runner.app_name,
             user_id="offline-probe",
-            state={SESSION_KEY_PRIVATE_INPUTS: (PRIVATE_NOTE,)},
+            state=plan_state(SYLLABUS, "0.75"),
         )
         run_config = RunConfig(
             telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.NO_CONTENT)
@@ -122,10 +125,9 @@ async def test_studygoat_orchestration_contract(orchestration, gemini_stub):
         assert STUDENT_MESSAGE in request_text(progress)
 
     tutor = requests_by_stage["TutorAgent"]
-    assert request_text(tutor) == [OUTPUTS["PlannerAgent"].replace(PRIVATE_NOTE, "[private note removed]")]
+    assert request_text(tutor) == ['["Breadth-first search"]']
     assert PRIVATE_NOTE not in tutor.config.system_instruction
-    assert [tool.model_dump(exclude_none=True) for tool in tutor.config.tools] == [{"google_search": {}}]
-    assert all(not request.config.tools for stage, request in requests if stage != "TutorAgent")
+    assert all(not request.config.tools for _, request in requests)
 
     outputs = []
     for event in events:
