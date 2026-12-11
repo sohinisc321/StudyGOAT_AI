@@ -31,6 +31,8 @@ SCHEMAS IN THIS FILE:
 from pydantic import BaseModel, EmailStr, field_validator
 from datetime import datetime
 
+from backend.core.security import BCRYPT_MAX_PASSWORD_BYTES
+
 
 # ─────────────────────────────────────────────────────────────────
 # Inbound schemas (client → server)
@@ -44,10 +46,11 @@ class RegisterRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def password_min_length(cls, v: str) -> str:
-        """Reject passwords shorter than 8 characters."""
+    def validate_password(cls, v: str) -> str:
         if len(v) < 8:
             raise ValueError("Password must be at least 8 characters.")
+        if len(v.encode("utf-8")) > BCRYPT_MAX_PASSWORD_BYTES:
+            raise ValueError("Password must be at most 72 bytes when encoded as UTF-8.")
         return v
 
 

@@ -121,6 +121,10 @@ fallback. Keep an existing compliant key to preserve current sign-ins. If you
 move off the legacy fallback or change a signing key, users need to sign in
 again. Saved study sessions remain available after sign-in.
 
+New passwords must be at least eight characters and at most 72 UTF-8 bytes.
+Existing bcrypt hashes retain their previous verification behavior so users
+with older passwords can still sign in.
+
 ### 3. Run it
 
 ```bash
@@ -165,7 +169,9 @@ python -m pytest -q
 
 The offline tests use temporary SQLite databases, a test signing key, and a
 stubbed Gemini model. They require no provider credentials. GitHub Actions
-runs the offline suite and the frontend production build.
+runs the offline suite, the frontend auth tests, and the frontend production
+build. To run the browser API client tests with Node, run `npm test` from
+`frontend/` after `npm ci`.
 
 To intentionally run the live Gemini smoke tests, export `GOOGLE_API_KEY` in
 your terminal and pass the option below. These tests may consume API quota.

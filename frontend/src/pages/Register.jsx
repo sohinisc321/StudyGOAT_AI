@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { register } from "../api/client";
-import { useAuth } from "../context/AuthContext";
+import { getAuthErrorMessage, register } from "../api/client";
+import { useAuth } from "../context/useAuth";
 
 export default function Register() {
   const [form, setForm] = useState({ email: "", password: "", full_name: "" });
@@ -27,7 +27,7 @@ export default function Register() {
       });
       navigate("/study");
     } catch (err) {
-      setError(err.response?.data?.detail || "Registration failed. Try again.");
+      setError(getAuthErrorMessage(err, "Registration failed. Try again."));
     } finally {
       setLoading(false);
     }
