@@ -97,12 +97,25 @@ source venv/bin/activate       # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Add your API key
+### 2. Configure environment variables
 
 ```bash
 cp .env.example .env
-# Edit .env and paste your Google Gemini API key
 ```
+
+Set `GOOGLE_API_KEY` in `.env` for Gemini. FastAPI also requires `SECRET_KEY`
+in every environment. To generate a signing key for a new installation, run:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Save the output as `SECRET_KEY` in your local `.env` or your hosting secret
+settings. Keep the value private. The backend refuses to start if the value is
+blank, shorter than 32 UTF-8 bytes after trimming whitespace, or the legacy
+fallback. Keep an existing compliant key to preserve current sign-ins. If you
+move off the legacy fallback or change a signing key, users need to sign in
+again. Saved study sessions remain available after sign-in.
 
 ### 3. Run it
 

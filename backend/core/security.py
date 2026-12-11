@@ -1,15 +1,32 @@
 import os
+from datetime import datetime, timedelta, timezone
+
 import bcrypt
 import jwt
-from datetime import datetime, timedelta, timezone
-from typing import Optional
 from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "change-this-in-production-please")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
+MAX_USER_ID = 2**63 - 1  # SQLite's signed INTEGER limit.
+
+
+def _load_signing_key() -> str:
+    key = os.environ.get("SECRET_KEY", "")
+    trimmed_key = key.strip()
+    if (
+        len(trimmed_key.encode("utf-8")) < 32
+        or trimmed_key == "change-this-in-production-please"
+    ):
+        raise RuntimeError(
+            "Set SECRET_KEY using at least 32 random bytes. "
+            "A blank value or the legacy fallback is invalid."
+        )
+    return key
+
+
+SECRET_KEY = _load_signing_key()
 
 
 def hash_password(password: str) -> str:
@@ -28,12 +45,23 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode({"sub": str(user_id), "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> Optional[int]:
+def decode_access_token(token: str) -> int | None:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id_str = payload.get("sub")
-        return int(user_id_str) if user_id_str else None
-    except jwt.ExpiredSignatureError:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
+    except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError):
         return None
-    except jwt.InvalidTokenError:
+
+    if type(payload["exp"]) is not int:
         return None
+
+    subject = payload["sub"]
+    if not (subject.isascii() and subject.isdecimal() and len(subject) <= 19):
+        return None
+
+    user_id = int(subject)
+    return user_id if 1 <= user_id <= MAX_USER_ID else None
