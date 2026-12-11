@@ -49,7 +49,9 @@ export const login = (data) => API.post("/auth/login", data);
 export const getMe = (signal) => API.get("/auth/me", { signal, timeout: 10_000 });
 
 // Sessions
-export const runSession = (data) => API.post("/sessions/run", data);
+export const runSession = (data, idempotencyKey) => API.post("/sessions/run", data, {
+  headers: { "Idempotency-Key": idempotencyKey },
+});
 export const getHistory = (limit = 20, offset = 0) =>
   API.get(`/sessions/history?limit=${limit}&offset=${offset}`);
 export const getSession = (id) => API.get(`/sessions/${id}`);

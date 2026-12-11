@@ -12,14 +12,17 @@ All endpoints are protected — require a valid JWT.
 Users can only access their own sessions.
 """
 
+from asyncio import timeout
+from hashlib import sha256
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.database import get_db
 from backend.core.dependencies import get_current_user
+from backend.core.request_limits import GenerationLease
 from backend.core.validation import RedactedValidationRoute
 from backend.models.user import User
 from backend.models.session import StudySession
@@ -34,6 +37,7 @@ from backend.services.pipeline_service import run_pipeline
 
 router = APIRouter(prefix="/sessions", tags=["Study Sessions"], route_class=RedactedValidationRoute)
 SessionId = Annotated[int, Path(ge=1, le=2**63 - 1)]  # SQLite's signed INTEGER limit.
+IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9._-]+$")]
 
 
 @router.post(
@@ -44,33 +48,55 @@ SessionId = Annotated[int, Path(ge=1, le=2**63 - 1)]  # SQLite's signed INTEGER 
 )
 async def run_session(
     body: RunSessionRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    idempotency_key: IdempotencyKey = None,
 ) -> RunSessionResponse:
-    """
-    The main endpoint — runs the full 4-agent pipeline.
+    """Generate and save a study session, or replay a recent keyed success."""
+    user_id = current_user.id
+    gate = request.app.state.generation_gate
+    fingerprint = sha256(body.model_dump_json().encode("utf-8")).hexdigest()
+    lease = GenerationLease(user_id, fingerprint, idempotency_key)
+    reserved = gate.reserve(lease)
+    if isinstance(reserved, RunSessionResponse):
+        exists = await db.scalar(
+            select(StudySession.id).where(
+                StudySession.id == reserved.session_id,
+                StudySession.user_id == user_id,
+            )
+        )
+        if exists is None:
+            raise HTTPException(status_code=409, detail="The previous session was deleted. Use a new idempotency key.")
+        return reserved
 
-    Flow:
-    1. Validate request (Pydantic handles this automatically)
-    2. Run the ADK pipeline via pipeline_service
-    3. Save all results to the database
-    4. Return structured response for the frontend
+    try:
+        # Release the authentication read transaction before waiting for the provider.
+        await db.rollback()
+        response = await _generate_session(body, user_id, db, gate.timeout_seconds)
+        gate.complete(lease, response)
+        return response
+    finally:
+        gate.release(lease)
 
-    This is an async endpoint that awaits the pipeline, so the
-    server can handle other requests while the pipeline runs.
-    """
-    # ── Run the pipeline ──────────────────────────────────────────
-    result = await run_pipeline(
-        exam_topic=body.exam_topic,
-        syllabus=body.syllabus,
-        hours_available=body.hours_available,
-        mood_input=body.mood_input,
-        yesterday_input=body.yesterday_input or "No previous study feedback was provided.",
-    )
 
-    # ── Save to database ──────────────────────────────────────────
+async def _generate_session(
+    body: RunSessionRequest, user_id: int, db: AsyncSession, timeout_seconds: float,
+) -> RunSessionResponse:
+    try:
+        async with timeout(timeout_seconds):
+            result = await run_pipeline(
+                exam_topic=body.exam_topic,
+                syllabus=body.syllabus,
+                hours_available=body.hours_available,
+                mood_input=body.mood_input,
+                yesterday_input=body.yesterday_input or "No previous study feedback was provided.",
+            )
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="Study generation timed out. Try again.") from None
+
     session = StudySession(
-        user_id=current_user.id,
+        user_id=user_id,
         exam_topic=body.exam_topic,
         syllabus=body.syllabus,
         hours_available=body.hours_available,
@@ -86,11 +112,11 @@ async def run_session(
         duration_seconds=result.duration_seconds,
     )
     db.add(session)
-    await db.commit()
+    await db.flush()
     await db.refresh(session)
 
     # ── Build and return the response ─────────────────────────────
-    return RunSessionResponse(
+    response = RunSessionResponse(
         session_id=session.id,
         created_at=session.created_at,
         load_decision=result.load_decision,
@@ -99,6 +125,8 @@ async def run_session(
         duration_seconds=result.duration_seconds,
         agents=result.agents,
     )
+    await db.commit()
+    return response
 
 
 @router.get(

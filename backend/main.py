@@ -35,6 +35,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.core.database import engine, Base
+from backend.core.request_limits import AuthRateLimiter, GenerationGate, RequestLimits
 from backend.models import User, StudySession  # noqa: F401 — imported for metadata
 from backend.routers.auth import router as auth_router
 from backend.routers.sessions import router as sessions_router
@@ -55,6 +56,9 @@ async def lifespan(app: FastAPI):
     It does NOT drop or modify existing tables — safe to call every time.
     For schema changes in production, use Alembic migrations instead.
     """
+    limits = RequestLimits.from_env()
+    app.state.auth_limiter = AuthRateLimiter(limits)
+    app.state.generation_gate = GenerationGate(limits)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     logger.info("Database tables ready.")

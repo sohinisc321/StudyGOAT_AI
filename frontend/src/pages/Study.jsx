@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Navbar from "../components/Navbar";
 import AgentCard from "../components/AgentCard";
 import { getApiErrorMessage, runSession } from "../api/client";
@@ -28,18 +28,28 @@ export default function Study() {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const submission = useRef({ pending: false, form: null, key: null });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submission.current.pending) return;
+    submission.current.pending = true;
     setError("");
     setResult(null);
     setLoading(true);
     try {
-      const res = await runSession(form);
+      if (submission.current.form !== form) {
+        submission.current.key = crypto.randomUUID();
+        submission.current.form = form;
+      }
+      const res = await runSession(form, submission.current.key);
+      submission.current.key = null;
+      submission.current.form = null;
       setResult(res.data);
     } catch (err) {
       setError(getApiErrorMessage(err, "Could not generate your study plan. Try again.", STUDY_FIELD_LABELS));
     } finally {
+      submission.current.pending = false;
       setLoading(false);
     }
   };
