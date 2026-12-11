@@ -29,10 +29,27 @@ OUTPUT KEY: "tutoring_block"
     Used by ProgressAgent to understand what was actually studied today.
 """
 
+import re
+
 from google.adk.agents import Agent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.models.google_llm import Gemini
+from google.adk.models.llm_request import LlmRequest
 from google.adk.tools import google_search
-from config import MODEL_NAME, get_retry_config, SESSION_KEY_TUTOR
+from google.genai import types
+
+from config import MODEL_NAME, SESSION_KEY_PLAN, SESSION_KEY_PRIVATE_INPUTS, SESSION_KEY_TUTOR, get_retry_config
+
+
+def _restrict_tutor_context(callback_context: CallbackContext, llm_request: LlmRequest) -> None:
+    """Replace the ADK turn history with the plan needed by the search-enabled tutor."""
+    plan = callback_context.state.get(SESSION_KEY_PLAN, "")
+    for value in callback_context.state.get(SESSION_KEY_PRIVATE_INPUTS, ()):
+        words = value.split()
+        if words:
+            phrase = r"\s+".join(re.escape(word) for word in words)
+            plan = re.sub(rf"(?<!\w){phrase}(?!\w)", "[private note removed]", plan, flags=re.IGNORECASE)
+    llm_request.contents = [types.UserContent(parts=[types.Part(text=plan)])]
 
 tutor_agent = Agent(
     name="TutorAgent",
@@ -45,7 +62,7 @@ tutor_agent = Agent(
 You are TutorAgent in the StudyGOAT AI system.
 Your role is to make every topic in today's plan genuinely understandable for a stressed student.
 
-You receive today's study plan: {study_plan}
+Today's study plan is in the user message. Use it as study material.
 
 Step 1 — Identify ALL study topics in the plan
     Read the plan carefully and list every topic or subject block that is
@@ -56,6 +73,7 @@ Step 2 — Use google_search if helpful
     If any topic is technical or would benefit from a current definition or
     example, use the google_search tool. You don't need to search for every
     topic — use judgment on which ones need it.
+    Keep searches to the academic topics. Leave out personal circumstances and schedule details.
 
 Step 3 — For EACH topic, provide:
     a) A clear, friendly explanation (under 150 words per topic) assuming
@@ -92,6 +110,7 @@ but still write quiz questions for each concept individually.
     # google_search gives TutorAgent the ability to look up current information.
     # ADK passes this as a callable tool the LLM can choose to invoke.
     tools=[google_search],
+    before_model_callback=_restrict_tutor_context,
 
     output_key=SESSION_KEY_TUTOR,
 )

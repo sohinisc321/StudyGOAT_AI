@@ -61,6 +61,7 @@ Example format (adapt as needed):
 
 Be practical. Do not stuff in all syllabus topics for a light day.
 If they only have 1 hour and are tired, give them one topic and a break. That is enough.
+Keep the explanation about study pacing. Omit the student's private mood and feedback text from the plan.
 """,
 
     output_key=SESSION_KEY_PLAN,

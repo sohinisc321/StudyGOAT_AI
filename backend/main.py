@@ -39,6 +39,7 @@ from backend.core.request_limits import AuthRateLimiter, GenerationGate, Request
 from backend.models import User, StudySession  # noqa: F401 — imported for metadata
 from backend.routers.auth import router as auth_router
 from backend.routers.sessions import router as sessions_router
+from config import configure_api_adk_privacy
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -56,6 +57,10 @@ async def lifespan(app: FastAPI):
     It does NOT drop or modify existing tables — safe to call every time.
     For schema changes in production, use Alembic migrations instead.
     """
+    configure_api_adk_privacy()
+    # Driver and SQL debug logs can include entire study records.
+    logging.getLogger("aiosqlite").setLevel(logging.WARNING)
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
     limits = RequestLimits.from_env()
     app.state.auth_limiter = AuthRateLimiter(limits)
     app.state.generation_gate = GenerationGate(limits)

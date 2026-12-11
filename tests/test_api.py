@@ -74,7 +74,6 @@ def generated_session(api_client, monkeypatch):
     }
     handoffs = {
         "PlannerAgent": ["MoodAgent"],
-        "TutorAgent": ["PlannerAgent"],
         "ProgressAgent": ["PlannerAgent", "TutorAgent"],
     }
     calls = []
@@ -85,8 +84,11 @@ def generated_session(api_client, monkeypatch):
         calls.append(agent)
         for previous in handoffs.get(agent, []):
             assert stages[previous] in instruction
+        if agent == "TutorAgent":
+            assert [part.text for content in llm_request.contents for part in content.parts] == [stages["PlannerAgent"]]
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=stages[agent])]))
 
+    monkeypatch.setenv("GOOGLE_API_KEY", "offline-test-placeholder")
     monkeypatch.setattr(Gemini, "generate_content_async", generate)
     owner = bearer(register(api_client, "owner@example.com"))
     response = api_client.post(

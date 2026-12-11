@@ -56,6 +56,7 @@ DATABASE_URL = f"sqlite+aiosqlite:///{os.path.join(BASE_DIR, 'studygoat.db')}"
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
+    hide_parameters=True,
     connect_args={"check_same_thread": False},
 )
 
